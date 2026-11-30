@@ -8,8 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from conf import BASE_DIR
-
-DB_PATH = Path(BASE_DIR / "db" / "database.db")
+from myUtils import db
 
 
 class AccountNotFound(RuntimeError):
@@ -17,8 +16,7 @@ class AccountNotFound(RuntimeError):
 
 
 def _fetch_row(platform_type: int, account_name: str):
-    with closing(sqlite3.connect(DB_PATH, timeout=30)) as conn:
-        conn.row_factory = sqlite3.Row
+    with closing(db.connect(row_factory=sqlite3.Row)) as conn:
         if account_name:
             return conn.execute(
                 "SELECT filePath, userName FROM user_info WHERE type = ? AND userName = ? ORDER BY id LIMIT 1",

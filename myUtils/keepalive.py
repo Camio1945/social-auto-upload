@@ -8,13 +8,12 @@ import asyncio
 import json
 import os
 import random
-import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta
-from pathlib import Path
 
-from conf import BASE_DIR, get_browser_options
+from conf import get_browser_options
+from myUtils import db
 from myUtils.auth import resolve_cookie_path
 
 TENCENT_TYPE = 2
@@ -51,7 +50,7 @@ _table_lock = threading.Lock()
 
 
 def _connect():
-    return sqlite3.connect(Path(BASE_DIR / "db" / "database.db"), timeout=30)
+    return db.connect()
 
 
 def _ensure_table():

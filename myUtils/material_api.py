@@ -8,6 +8,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request, send_from_directory
 
 from conf import BASE_DIR
+from myUtils import db
 
 material_bp = Blueprint("material", __name__)
 
@@ -39,7 +40,7 @@ def resolve_upload_filename(file, custom_filename):
 def save_upload_record(filename, final_filename, filepath):
     """把上传结果写入 file_records 表。"""
     filesize = round(float(os.path.getsize(filepath)) / (1024 * 1024), 2)
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+    with db.connect() as conn:
         cursor = conn.cursor()
         cursor.execute('''
             INSERT INTO file_records (filename, filesize, file_path)
@@ -159,8 +160,7 @@ def upload_save():
 @material_bp.route('/getFiles', methods=['GET'])
 def get_all_files():
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(row_factory=sqlite3.Row) as conn:
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM file_records")
             rows = cursor.fetchall()
@@ -200,8 +200,7 @@ def delete_file():
         }), 400
 
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(row_factory=sqlite3.Row) as conn:
             cursor = conn.cursor()
 
             cursor.execute("SELECT * FROM file_records WHERE id = ?", (file_id,))

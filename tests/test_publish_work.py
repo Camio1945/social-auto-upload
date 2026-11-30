@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from myUtils import publish_capture, publish_work_store
+from myUtils import db, publish_capture, publish_work_store
 
 
 class PublishCaptureTests(unittest.TestCase):
@@ -44,7 +44,7 @@ class PublishedWorkStoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.db_path = Path(self.tmp.name) / "test.db"
-        self.patch = patch.object(publish_work_store, "DB_PATH", self.db_path)
+        self.patch = patch.object(db, "database_path", lambda: self.db_path)
         self.patch.start()
         publish_work_store.ensure_schema()
 

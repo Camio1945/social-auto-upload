@@ -1,11 +1,9 @@
 """发布记录的构建与状态维护。"""
 
 import json
-import sqlite3
 import uuid
-from pathlib import Path
 
-from conf import BASE_DIR
+from myUtils import db
 
 # 发布记录状态
 PUBLISH_LOG_PENDING = 0
@@ -37,7 +35,7 @@ def build_publish_args(data):
 
 def create_publish_log(args):
     """发布前写入一条"发布中"记录，返回记录 id。"""
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+    with db.connect() as conn:
         cursor = conn.execute(
             '''
             INSERT INTO publish_log (userName, type, title, fileList, accountList, status)
@@ -61,7 +59,7 @@ def finish_publish_log(log_id, status, message=None):
     if log_id is None:
         return
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+        with db.connect() as conn:
             conn.execute('UPDATE publish_log SET status = ?, message = ? WHERE id = ?', (status, message, log_id))
             conn.commit()
     except Exception as e:

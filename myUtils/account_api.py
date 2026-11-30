@@ -8,11 +8,11 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from conf import BASE_DIR
+from myUtils import db
 from myUtils.auth import check_cookie
 
 account_bp = Blueprint("account", __name__)
 
-DB_PATH = Path(BASE_DIR / "db" / "database.db")
 LAST_CHECKED_COLUMN = "lastCheckedAt"
 
 # 各平台的发布页地址：用已保存的 Cookie 直接拉起浏览器供人工操作
@@ -28,7 +28,7 @@ _open_accounts = set()
 
 
 def _connect():
-    return sqlite3.connect(DB_PATH, timeout=30)
+    return db.connect()
 
 
 def ensure_last_checked_column():
@@ -106,14 +106,13 @@ def account_exists(platform_type, user_name, exclude_id=None):
     if exclude_id is not None:
         sql += " AND id <> ?"
         params.append(exclude_id)
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+    with db.connect() as conn:
         return conn.execute(sql, params).fetchone() is not None
 
 
 def get_account_record(account_id):
     """按 id 查询账号记录，不存在时返回 None。"""
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-        conn.row_factory = sqlite3.Row
+    with db.connect(row_factory=sqlite3.Row) as conn:
         row = conn.execute(
             "SELECT * FROM user_info WHERE id = ?", (account_id,)
         ).fetchone()
@@ -122,7 +121,7 @@ def get_account_record(account_id):
 
 def user_name_exists(user_name):
     """判断名称是否已在 user_name 表中维护。"""
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
+    with db.connect() as conn:
         return conn.execute(
             "SELECT 1 FROM user_name WHERE userName = ?", (user_name,)
         ).fetchone() is not None
@@ -130,8 +129,7 @@ def user_name_exists(user_name):
 
 def update_user_info_record(user_id, platform_type, user_name):
     """更新账号信息；返回受影响行数，违反唯一约束时抛出 IntegrityError。"""
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-        conn.row_factory = sqlite3.Row
+    with db.connect(row_factory=sqlite3.Row) as conn:
         cursor = conn.execute(
             "UPDATE user_info SET type = ?, userName = ? WHERE id = ?",
             (platform_type, user_name, user_id),
@@ -285,8 +283,7 @@ def delete_account():
     account_id = int(account_id)
 
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(row_factory=sqlite3.Row) as conn:
             cursor = conn.cursor()
 
             cursor.execute("SELECT * FROM user_info WHERE id = ?", (account_id,))

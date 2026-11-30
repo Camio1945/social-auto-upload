@@ -1,21 +1,16 @@
 """名称管理接口：维护 user_name 表，user_info.userName 外键引用该表。"""
 import sqlite3
-from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from conf import BASE_DIR
+from myUtils import db
 
 user_name_bp = Blueprint("user_name", __name__)
-DB_FILE = Path(BASE_DIR / "db" / "database.db")
 
 
 def _connect():
-    conn = sqlite3.connect(DB_FILE)
-    conn.row_factory = sqlite3.Row
-    # SQLite 默认不校验外键，需按连接开启
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    """名称表的写入要校验外键，删除被引用的名称必须被数据库拦下。"""
+    return db.connect(row_factory=sqlite3.Row, foreign_keys=True)
 
 
 def _respond(code, msg=None, data=None, status=200):

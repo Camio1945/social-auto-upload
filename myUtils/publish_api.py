@@ -11,7 +11,7 @@ from queue import Queue
 from flask import Blueprint, Response, jsonify, request, send_from_directory
 
 from conf import BASE_DIR
-from myUtils import publish_capture
+from myUtils import db, publish_capture
 from myUtils.account_api import (
     account_exists,
     get_account_record,
@@ -92,8 +92,7 @@ def validate_cookie_file():
 
 def find_cookie_path(account_id):
     """根据账号 id 查询 Cookie 文件名。"""
-    with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-        conn.row_factory = sqlite3.Row
+    with db.connect(row_factory=sqlite3.Row) as conn:
         result = conn.execute('SELECT filePath FROM user_info WHERE id = ?', (account_id,)).fetchone()
     return result['filePath'] if result else None
 
@@ -290,8 +289,7 @@ def get_publish_logs():
     """按时间倒序返回发布记录。"""
     limit = request.args.get('limit', default=200, type=int)
     try:
-        with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-            conn.row_factory = sqlite3.Row
+        with db.connect(row_factory=sqlite3.Row) as conn:
             rows = conn.execute(
                 'SELECT * FROM publish_log WHERE type <> 1 ORDER BY id DESC LIMIT ?', (limit,)
             ).fetchall()

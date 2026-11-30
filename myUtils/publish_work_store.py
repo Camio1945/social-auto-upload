@@ -10,12 +10,9 @@ batchId；后端据此把多个平台的成功结果合并到一条记录。之�
 import sqlite3
 from contextlib import closing
 from datetime import datetime
-from pathlib import Path
 
-from conf import BASE_DIR
 from db.createTable import ensure_published_work_table
-
-DB_PATH = Path(BASE_DIR / "db" / "database.db")
+from myUtils import db
 
 # 平台类型：1 小红书 2 视频号 3 抖音 4 快手
 PLATFORM_URL_FIELDS = {
@@ -37,7 +34,7 @@ EDITABLE_FIELDS = ("wechatUrl", "douyinUrl", "kuaishouUrl", "xhsUrl")
 
 
 def _connect():
-    return sqlite3.connect(DB_PATH, timeout=30)
+    return db.connect()
 
 
 def ensure_schema():
