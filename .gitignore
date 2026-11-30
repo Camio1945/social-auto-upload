@@ -194,6 +194,9 @@ docs/git_ignores/
 # autostart helper: generated locally with absolute machine paths
 scripts/paths.json
 
+# 门禁工具产物（crapper/dryer/mutator 的 metrics 快照）
+.metrics/
+
 # 本地验证截图 / agent 临时工作目录
 .screenshots/
 .workbuddy/tmp/
