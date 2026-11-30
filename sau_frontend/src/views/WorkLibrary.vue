@@ -25,6 +25,9 @@
       </div>
 
       <el-table v-if="works.length > 0" :data="works" style="width: 100%">
+        <el-table-column label="序号" width="70" align="center">
+          <template #default="scope">{{ rowNumber(scope.$index) }}</template>
+        </el-table-column>
         <el-table-column prop="title" label="标题" min-width="260" show-overflow-tooltip />
         <el-table-column
           v-for="platform in platforms"
@@ -44,11 +47,10 @@
               v-if="scope.row[platform.field]"
               type="primary"
               :underline="false"
-              :href="scope.row[platform.field]"
-              target="_blank"
-              rel="noopener noreferrer"
+              :disabled="isOpening(scope.row, platform)"
+              @click="openLink(scope.row, platform)"
             >
-              {{ platform.linkText }}
+              {{ isOpening(scope.row, platform) ? '打开中' : platform.linkText }}
             </el-link>
             <el-button v-else link type="info" class="empty-link" @click="openEdit(scope.row)"> 未抓取 </el-button>
           </template>
@@ -146,6 +148,9 @@ const editForm = reactive({
   xhsUrl: ''
 })
 
+// 序号跨页连续：本页第 1 行 = (当前页 - 1) * 每页条数 + 1
+const rowNumber = (index) => (page.value - 1) * pageSize.value + index + 1
+
 // 拉取当前页；接口已按 id 倒序，最新的在最前
 const fetchWorks = async () => {
   if (loading.value) return
@@ -176,6 +181,29 @@ const handleSearch = () => {
 const handleSizeChange = () => {
   page.value = 1
   fetchWorks()
+}
+
+// 默认浏览器没有平台登录态，链接统一交给后端用账号 Cookie 拉起浏览器
+const openingKeys = ref(new Set())
+const linkKey = (row, platform) => `${row.id}-${platform.type}`
+const isOpening = (row, platform) => openingKeys.value.has(linkKey(row, platform))
+
+const openLink = async (row, platform) => {
+  const key = linkKey(row, platform)
+  if (openingKeys.value.has(key)) return
+  openingKeys.value.add(key)
+  try {
+    const res = await workApi.openLink({
+      platformType: platform.type,
+      accountName: row.accountName || '',
+      url: row[platform.field]
+    })
+    ElMessage.success(res.msg || '已打开浏览器')
+  } catch (error) {
+    console.error('打开作品链接失败:', error)
+  } finally {
+    openingKeys.value.delete(key)
+  }
 }
 
 const openEdit = (row) => {

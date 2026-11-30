@@ -2,12 +2,19 @@
 
 from flask import Blueprint, jsonify, request
 
+from myUtils.browser_open import (
+    BrowserAlreadyOpen,
+    BrowserLaunchError,
+    LinkNotSupported,
+    open_link,
+)
 from myUtils.publish_work_store import (
     EDITABLE_FIELDS,
     ensure_schema,
     list_works,
     update_work_links,
 )
+from myUtils.work_import.accounts import AccountNotFound
 
 work_bp = Blueprint("work", __name__)
 
@@ -88,6 +95,38 @@ def update_published_work():
     except Exception as exc:
         print(f"更新作品链接失败: {exc}")
         return jsonify({"code": 500, "msg": f"更新作品链接失败: {exc}", "data": None}), 500
+
+
+@work_bp.route('/openWorkLink', methods=['POST'])
+def open_work_link():
+    """用发布账号已保存的 Cookie 打开作品链接。
+
+    默认浏览器里没有平台登录态，直接打开会跳到登录页，所以统一由后端拉起浏览器。
+    """
+    data = request.get_json(silent=True) or {}
+    try:
+        platform_type = int(data.get('platformType'))
+    except (TypeError, ValueError):
+        return jsonify({"code": 400, "msg": "平台类型无效", "data": None}), 400
+
+    url = (data.get('url') or '').strip()
+    if not url:
+        return jsonify({"code": 400, "msg": "缺少链接地址", "data": None}), 400
+
+    account_name = (data.get('accountName') or '').strip()
+    try:
+        used_account = open_link(platform_type, account_name, url)
+    except LinkNotSupported as exc:
+        return jsonify({"code": 400, "msg": str(exc), "data": None}), 400
+    except AccountNotFound as exc:
+        return jsonify({"code": 404, "msg": str(exc), "data": None}), 404
+    except BrowserAlreadyOpen as exc:
+        return jsonify({"code": 409, "msg": str(exc), "data": None}), 409
+    except BrowserLaunchError as exc:
+        return jsonify({"code": 500, "msg": str(exc), "data": None}), 500
+
+    message = f"已用「{used_account}」的 Cookie 打开浏览器" if used_account else "已打开浏览器"
+    return jsonify({"code": 200, "msg": message, "data": {"accountName": used_account}}), 200
 
 
 ensure_schema()
