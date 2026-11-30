@@ -9,6 +9,7 @@ batchId；后端据此把多个平台的成功结果合并到一条记录。之�
 
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from conf import BASE_DIR
@@ -24,8 +25,8 @@ PLATFORM_URL_FIELDS = {
     4: "kuaishouUrl",
 }
 
-# 视频号暂无单条作品的可直达地址，统一指向评论管理页
-WECHAT_COMMENT_URL = "https://channels.weixin.qq.com/micro/interaction/comment"
+# 视频号没有单条作品的可直达地址，统一指向「互动管理 - 评论」页
+WECHAT_COMMENT_URL = "https://channels.weixin.qq.com/platform/interaction/comment"
 DOUYIN_WORK_URL = (
     "https://creator.douyin.com/creator-micro/work-management/work-detail/"
     "{work_id}?enter_from=content&tabKey=commentManagement"
@@ -58,42 +59,56 @@ def build_work_url(platform_type, work_id):
     return ""
 
 
+def _upsert_work(title, batch_id, account_name, published_at, links):
+    """按 batchId 幂等写入一条作品；链接为空时保留库里已有值。"""
+    fields = {key: (value or "") for key, value in links.items() if key in EDITABLE_FIELDS}
+    columns = ["batchId", "title", "accountName", "publishedAt", *fields]
+    values = [batch_id, title, account_name, published_at or datetime.now().strftime("%Y-%m-%d %H:%M:%S")]
+    values.extend(fields.values())
+
+    assignments = [
+        "title = excluded.title",
+        "accountName = CASE WHEN excluded.accountName <> '' "
+        "THEN excluded.accountName ELSE published_work.accountName END",
+    ]
+    for field in fields:
+        assignments.append(
+            f"{field} = CASE WHEN excluded.{field} <> '' THEN excluded.{field} ELSE published_work.{field} END"
+        )
+    assignments.append("updatedAt = datetime('now', 'localtime')")
+    placeholders = ", ".join(["?"] * len(columns))
+
+    sql = f'''
+        INSERT INTO published_work ({", ".join(columns)})
+        VALUES ({placeholders})
+        ON CONFLICT(batchId) DO UPDATE SET {", ".join(assignments)}
+    '''
+    try:
+        with closing(_connect()) as conn:
+            conn.execute(sql, values)
+            conn.commit()
+        return True
+    except Exception as exc:
+        print(f"写入作品库失败: {exc}")
+        return False
+
+
 def record_publish_success(title, platform_type, batch_id, account_name, work_id=None):
     """发布成功后写入/合并作品库记录；失败只打印日志，不影响发布结果。"""
     field = PLATFORM_URL_FIELDS.get(platform_type)
     title = (title or "").strip()
     if not field or not title or not batch_id:
         return False
-
     url = build_work_url(platform_type, work_id)
-    account_name = (account_name or "").strip()
+    return _upsert_work(title, batch_id, (account_name or "").strip(), None, {field: url})
 
-    try:
-        with closing(_connect()) as conn:
-            conn.execute(
-                f'''
-                INSERT INTO published_work
-                    (batchId, title, accountName, {field}, publishedAt)
-                VALUES (?, ?, ?, ?, datetime('now', 'localtime'))
-                ON CONFLICT(batchId) DO UPDATE SET
-                    title = excluded.title,
-                    accountName = CASE
-                        WHEN excluded.accountName <> '' THEN excluded.accountName
-                        ELSE published_work.accountName
-                    END,
-                    {field} = CASE
-                        WHEN excluded.{field} <> '' THEN excluded.{field}
-                        ELSE published_work.{field}
-                    END,
-                    updatedAt = datetime('now', 'localtime')
-                ''',
-                (batch_id, title, account_name, url),
-            )
-            conn.commit()
-        return True
-    except Exception as exc:
-        print(f"写入作品库失败: {exc}")
+
+def record_imported_work(title, batch_id, published_at, account_name="", links=None):
+    """回填平台上已有的作品：publishedAt 用真实发布时间，便于按时间还原顺序。"""
+    title = (title or "").strip()
+    if not title or not batch_id:
         return False
+    return _upsert_work(title, batch_id, (account_name or "").strip(), published_at, links or {})
 
 
 def list_works(page=1, page_size=20, keyword=""):
