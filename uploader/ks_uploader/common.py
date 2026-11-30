@@ -4,13 +4,19 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 from pathlib import Path
 
 from patchright.async_api import Page
 
 from utils.login_qrcode import print_terminal_qrcode
 from utils.log import kuaishou_logger
+# 同平台的 login/main 等模块仍从这里取这些辅助，保持转出
+from uploader.shared import (  # noqa: F401
+    build_login_result as _build_login_result,
+    emit_qrcode_callback as _emit_qrcode_callback,
+    message as _msg,
+)
+
 
 KUAISHOU_UPLOAD_URL = "https://cp.kuaishou.com/article/publish/video"
 KUAISHOU_MANAGE_URL = "https://cp.kuaishou.com/article/manage/video?status=2&from=publish"
@@ -22,10 +28,6 @@ KUAISHOU_PUBLISH_STRATEGY_IMMEDIATE = "immediate"
 KUAISHOU_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
 KUAISHOU_UPLOAD_TIMEOUT_SECONDS = 480
 KUAISHOU_PUBLISH_ATTEMPTS = 3
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
 
 
 async def _dump_page_debug(page, tag: str) -> str:
@@ -106,33 +108,6 @@ def _print_ks_qrcode(qrcode_content: str, qrcode_path: Path) -> None:
             raise
         kuaishou_logger.warning(_msg("😵", "检测到旧版二维码打印函数，小人切回兼容模式继续登录"))
         print_terminal_qrcode(qrcode_content, qrcode_path, "快手APP")
-
-
-async def _emit_qrcode_callback(qrcode_callback, payload: dict):
-    if not qrcode_callback:
-        return
-
-    callback_result = qrcode_callback(payload)
-    if inspect.isawaitable(callback_result):
-        await callback_result
-
-
-def _build_login_result(
-    success: bool,
-    status: str,
-    message: str,
-    account_file: str,
-    qrcode: dict | None = None,
-    current_url: str = "",
-) -> dict:
-    return {
-        "success": success,
-        "status": status,
-        "message": message,
-        "account_file": str(account_file),
-        "qrcode": qrcode,
-        "current_url": current_url,
-    }
 
 
 async def _launch_browser(playwright, headless: bool, executable_path):

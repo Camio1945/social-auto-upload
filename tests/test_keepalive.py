@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from myUtils import keepalive, keepalive_api
+from myUtils import keepalive
 
 
 class _FakeResponse:

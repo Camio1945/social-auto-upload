@@ -21,6 +21,11 @@ from conf import DEBUG_MODE
 from uploader.base_video import BaseVideoUploader
 from utils.base_social_media import set_init_script
 from utils.log import youtube_logger
+from uploader.shared import (
+    message as _msg,
+    build_simple_login_result as _build_login_result,
+)
+
 
 try:
     # 国内直连 youtube.com 会超时，且 patchright 启的 chromium 不吃系统代理。
@@ -32,20 +37,6 @@ except Exception:
 STUDIO_URL = "https://studio.youtube.com"
 UPLOAD_URL = "https://www.youtube.com/upload"
 VISIBILITY = {"public": "PUBLIC", "unlisted": "UNLISTED", "private": "PRIVATE"}
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
-
-
-def _build_login_result(success, status, message, account_file, current_url=""):
-    return {
-        "success": success,
-        "status": status,
-        "message": message,
-        "account_file": str(account_file),
-        "current_url": current_url,
-    }
 
 
 async def cookie_auth(account_file) -> bool:

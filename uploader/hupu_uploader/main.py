@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import os
 import re
 import time
@@ -28,6 +27,26 @@ from playwright.async_api import BrowserContext, Page, Playwright, async_playwri
 from conf import BASE_DIR, LOCAL_CHROME_HEADLESS, LOCAL_CHROME_PATH
 from uploader.base_video import BaseVideoUploader
 from utils.log import hupu_logger
+from uploader.shared import (
+    account_file_resolver,
+    build_simple_login_result as _build_login_result,
+    emit_qrcode_callback as _emit_qrcode_callback,
+    message as _msg,
+)
+
+_resolve_account_file = account_file_resolver('')
+
+
+def _build_launch_kwargs(headless: bool) -> dict:
+    """虎扑有 headless 检测，启动时关掉 blink 的自动化标记。"""
+    launch_kwargs = {
+        "headless": headless,
+        "args": ["--disable-blink-features=AutomationControlled"],
+    }
+    if LOCAL_CHROME_PATH:
+        launch_kwargs["executable_path"] = LOCAL_CHROME_PATH
+    return launch_kwargs
+
 
 
 HUPU_HOME_URL = "https://www.hupu.com/"
@@ -46,38 +65,6 @@ _CHROME_UA = (
 _STEALTH_SCRIPT = """
 Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
 """
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
-
-
-def _build_login_result(success: bool, status: str, message: str, account_file: str, current_url: str = "") -> dict:
-    return {
-        "success": success,
-        "status": status,
-        "message": message,
-        "account_file": str(account_file),
-        "current_url": current_url,
-    }
-
-
-async def _emit_qrcode_callback(qrcode_callback, payload: dict):
-    if not qrcode_callback:
-        return
-    callback_result = qrcode_callback(payload)
-    if inspect.isawaitable(callback_result):
-        await callback_result
-
-
-def _build_launch_kwargs(headless: bool) -> dict:
-    launch_kwargs = {
-        "headless": headless,
-        "args": ["--disable-blink-features=AutomationControlled"],
-    }
-    if LOCAL_CHROME_PATH:
-        launch_kwargs["executable_path"] = LOCAL_CHROME_PATH
-    return launch_kwargs
 
 
 def _resolve_account_file(account_file: str | Path) -> str:

@@ -97,6 +97,31 @@ def update_published_work():
         return jsonify({"code": 500, "msg": f"更新作品链接失败: {exc}", "data": None}), 500
 
 
+# 打开链接时各异常对应的 HTTP 状态；没列出的一律当 500 由上层兜底
+OPEN_LINK_ERROR_STATUS = (
+    (LinkNotSupported, 400),
+    (AccountNotFound, 404),
+    (BrowserAlreadyOpen, 409),
+    (BrowserLaunchError, 500),
+)
+
+
+def _status_for(error):
+    for error_type, status in OPEN_LINK_ERROR_STATUS:
+        if isinstance(error, error_type):
+            return status
+    raise error
+
+
+def _launch_browser(platform_type, account_name, url):
+    """调浏览器封装；把领域异常换成状态码，返回 (账号名, 错误响应)。"""
+    try:
+        return open_link(platform_type, account_name, url), None
+    except Exception as error:  # noqa: BLE001 状态码由 OPEN_LINK_ERROR_STATUS 决定
+        status = _status_for(error)
+        return None, (jsonify({"code": status, "msg": str(error), "data": None}), status)
+
+
 @work_bp.route('/openWorkLink', methods=['POST'])
 def open_work_link():
     """用发布账号已保存的 Cookie 打开作品链接。
@@ -113,17 +138,11 @@ def open_work_link():
     if not url:
         return jsonify({"code": 400, "msg": "缺少链接地址", "data": None}), 400
 
-    account_name = (data.get('accountName') or '').strip()
-    try:
-        used_account = open_link(platform_type, account_name, url)
-    except LinkNotSupported as exc:
-        return jsonify({"code": 400, "msg": str(exc), "data": None}), 400
-    except AccountNotFound as exc:
-        return jsonify({"code": 404, "msg": str(exc), "data": None}), 404
-    except BrowserAlreadyOpen as exc:
-        return jsonify({"code": 409, "msg": str(exc), "data": None}), 409
-    except BrowserLaunchError as exc:
-        return jsonify({"code": 500, "msg": str(exc), "data": None}), 500
+    used_account, error = _launch_browser(
+        platform_type, (data.get('accountName') or '').strip(), url
+    )
+    if error:
+        return error
 
     message = f"已用「{used_account}」的 Cookie 打开浏览器" if used_account else "已打开浏览器"
     return jsonify({"code": 200, "msg": message, "data": {"accountName": used_account}}), 200

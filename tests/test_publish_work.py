@@ -98,6 +98,24 @@ class PublishedWorkStoreTests(unittest.TestCase):
         self.assertEqual(items[0]["xhsUrl"], "https://www.xiaohongshu.com/explore/abc")
         self.assertEqual(items[0]["title"], "标题")
 
+    def test_record_imported_work_keeps_publish_time_and_rejects_blank(self):
+        self.assertTrue(
+            publish_work_store.record_imported_work(
+                "旧作品",
+                "import-douyin-1",
+                "2026-01-02 03:04:05",
+                "小号",
+                {"douyinUrl": "https://creator.douyin.com/work-detail/1"},
+            )
+        )
+        self.assertFalse(publish_work_store.record_imported_work("", "batch-x", None))
+        self.assertFalse(publish_work_store.record_imported_work("标题", "", None))
+
+        items, total = publish_work_store.list_works()
+        self.assertEqual(total, 1)
+        self.assertEqual(items[0]["publishedAt"], "2026-01-02 03:04:05")
+        self.assertIn("work-detail/1", items[0]["douyinUrl"])
+
     def test_build_work_url(self):
         self.assertIn("/article/comment?photoId=", publish_work_store.build_work_url(4, "abc12345"))
         self.assertEqual(publish_work_store.build_work_url(3, ""), "")

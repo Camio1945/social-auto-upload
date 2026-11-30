@@ -1,11 +1,11 @@
 import asyncio
-import sqlite3
 import uuid
 from pathlib import Path
 
 from playwright.async_api import async_playwright
 
 from conf import BASE_DIR, get_browser_options
+from myUtils import db
 from myUtils.auth import check_cookie
 from utils.base_social_media import set_init_script
 
@@ -95,10 +95,9 @@ def _persist_account(platform_type, user_name, cookie_name, account_id=None):
     """写入账号记录：传 account_id 时更新该账号，否则新增记录。"""
     from myUtils.account_api import ensure_last_checked_column
 
-    db_path = Path(BASE_DIR / "db" / "database.db")
     old_cookie = None
     ensure_last_checked_column()
-    with sqlite3.connect(db_path) as conn:
+    with db.connect() as conn:
         if account_id:
             row = conn.execute(
                 'SELECT filePath FROM user_info WHERE id = ?', (account_id,)

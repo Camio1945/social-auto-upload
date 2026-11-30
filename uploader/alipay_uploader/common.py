@@ -3,11 +3,21 @@
 
 from __future__ import annotations
 
-import inspect
 from pathlib import Path
 
-from conf import BASE_DIR, LOCAL_CHROME_PATH
+from conf import BASE_DIR
 from utils.log import alipay_logger
+# 同平台的 login/main 等模块仍从这里取这些辅助，保持转出
+from uploader.shared import (  # noqa: F401
+    account_file_resolver,
+    build_launch_kwargs as _build_launch_kwargs,
+    build_login_result as _build_login_result,
+    emit_qrcode_callback as _emit_qrcode_callback,
+    message as _msg,
+)
+
+_resolve_account_file = account_file_resolver('alipay_uploader')
+
 
 ALIPAY_HOME_URL = "https://c.alipay.com/"
 ALIPAY_PORTAL_HOME = "https://c.alipay.com/page/portal/home"
@@ -23,43 +33,6 @@ __all__ = [
     "alipay_logger",
     "format_title_with_tags",
 ]
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
-
-
-def _build_login_result(
-    success: bool,
-    status: str,
-    message: str,
-    account_file: str,
-    qrcode: dict | None = None,
-    current_url: str = "",
-) -> dict:
-    return {
-        "success": success,
-        "status": status,
-        "message": message,
-        "account_file": str(account_file),
-        "qrcode": qrcode,
-        "current_url": current_url,
-    }
-
-
-async def _emit_qrcode_callback(qrcode_callback, payload: dict):
-    if not qrcode_callback:
-        return
-    callback_result = qrcode_callback(payload)
-    if inspect.isawaitable(callback_result):
-        await callback_result
-
-
-def _build_launch_kwargs(headless: bool) -> dict:
-    launch_kwargs = {"headless": headless}
-    if LOCAL_CHROME_PATH:
-        launch_kwargs["executable_path"] = LOCAL_CHROME_PATH
-    return launch_kwargs
 
 
 def _resolve_account_file(account_file: str | Path) -> str:

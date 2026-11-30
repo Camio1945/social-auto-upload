@@ -12,6 +12,10 @@ from patchright.async_api import Page
 from conf import get_browser_options
 from uploader.xiaohongshu_uploader.session import profile_dir
 from utils.log import xiaohongshu_logger
+from uploader.shared import (
+    message as _msg,
+)
+
 
 XHS_DEFAULT_CREATOR_BASE_URL = "https://creator.xiaohongshu.com"
 XHS_CREATOR_BASE_URL_ENV = "SAU_XHS_CREATOR_BASE_URL"
@@ -20,10 +24,6 @@ XHS_LOGIN_BOX_SELECTOR = "div[class*='login-box']"
 XHS_LOGIN_SWITCH_SELECTOR = "img.css-wemwzq"
 XIAOHONGSHU_PUBLISH_STRATEGY_IMMEDIATE = "immediate"
 XIAOHONGSHU_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
 
 
 def _build_xhs_creator_url(path: str) -> str:

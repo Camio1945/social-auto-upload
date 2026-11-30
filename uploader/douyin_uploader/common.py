@@ -4,12 +4,20 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import os
 import sys
 
 from conf import get_browser_options
 from utils.log import douyin_logger
+
+# 同平台的 login/main 等模块仍从这里取这些辅助，保持转出
+from uploader.shared import (  # noqa: F401
+    build_login_result as _build_login_result,
+    close_quietly as _close_quietly,
+    emit_qrcode_callback as _emit_qrcode_callback,
+    message as _msg,
+)
+
 
 __all__ = [
     "DOUYIN_PUBLISH_STRATEGY_IMMEDIATE",
@@ -19,10 +27,6 @@ __all__ = [
 
 DOUYIN_PUBLISH_STRATEGY_IMMEDIATE = "immediate"
 DOUYIN_PUBLISH_STRATEGY_SCHEDULED = "scheduled"
-
-
-def _msg(emoji: str, text: str) -> str:
-    return f"{emoji} {text}"
 
 
 def _launch_options(headless: bool | None = None, extra_args: list[str] | None = None) -> dict:
@@ -91,31 +95,3 @@ async def _native_click(page, locator) -> bool:
         return False
 
 
-async def _emit_qrcode_callback(qrcode_callback, payload: dict):
-    if not qrcode_callback:
-        return
-
-    callback_result = qrcode_callback(payload)
-    if inspect.isawaitable(callback_result):
-        await callback_result
-
-
-def _build_login_result(
-    success: bool, status: str, message: str, account_file: str, qrcode: dict | None = None, current_url: str = ""
-) -> dict:
-    return {
-        "success": success,
-        "status": status,
-        "message": message,
-        "account_file": str(account_file),
-        "qrcode": qrcode,
-        "current_url": current_url,
-    }
-
-
-async def _close_quietly(resource) -> None:
-    """关闭浏览器/上下文；close 自身报错不能盖掉真正的业务异常。"""
-    try:
-        await resource.close()
-    except Exception:
-        pass

@@ -25,31 +25,25 @@ class BaseVideoUploader:
     MIN_SCHEDULE_LEAD_TIME = timedelta(hours=2)
 
     @classmethod
-    def validate_video_file(cls, file_path: str | Path) -> Path:
+    def _validate_file(cls, file_path: str | Path, extensions: set[str], kind: str) -> Path:
         path = Path(file_path).expanduser().resolve()
         if not path.exists():
-            raise FileNotFoundError(f"视频文件不存在: {path}")
+            raise FileNotFoundError(f"{kind}文件不存在: {path}")
         if not path.is_file():
-            raise ValueError(f"视频路径不是文件: {path}")
-        if path.suffix.lower() not in cls.SUPPORTED_VIDEO_EXTENSIONS:
+            raise ValueError(f"{kind}路径不是文件: {path}")
+        if path.suffix.lower() not in extensions:
             raise ValueError(
-                f"不支持的视频格式: {path.suffix}，当前支持: {', '.join(sorted(cls.SUPPORTED_VIDEO_EXTENSIONS))}"
+                f"不支持的{kind}格式: {path.suffix}，当前支持: {', '.join(sorted(extensions))}"
             )
-
         return path
 
     @classmethod
+    def validate_video_file(cls, file_path: str | Path) -> Path:
+        return cls._validate_file(file_path, cls.SUPPORTED_VIDEO_EXTENSIONS, "视频")
+
+    @classmethod
     def validate_image_file(cls, file_path: str | Path) -> Path:
-        path = Path(file_path).expanduser().resolve()
-        if not path.exists():
-            raise FileNotFoundError(f"图片文件不存在: {path}")
-        if not path.is_file():
-            raise ValueError(f"图片路径不是文件: {path}")
-        if path.suffix.lower() not in cls.SUPPORTED_IMAGE_EXTENSIONS:
-            raise ValueError(
-                f"不支持的图片格式: {path.suffix}，当前支持: {', '.join(sorted(cls.SUPPORTED_IMAGE_EXTENSIONS))}"
-            )
-        return path
+        return cls._validate_file(file_path, cls.SUPPORTED_IMAGE_EXTENSIONS, "图片")
 
     @classmethod
     def validate_publish_date(cls, publish_date: datetime | int | None) -> datetime | int:

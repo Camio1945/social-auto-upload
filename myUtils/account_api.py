@@ -188,37 +188,53 @@ def _open_worker(account_id, cookie_path, url, user_name):
             _open_accounts.discard(account_id)
 
 
-@account_bp.route("/openAccount", methods=['POST'])
-def open_account():
-    """使用账号已保存的 Cookie 打开平台发布页。"""
-    data = request.get_json(silent=True) or {}
-    account_id = data.get("id")
-    if not isinstance(account_id, int):
-        return jsonify({"code": 400, "msg": "账号 id 无效", "data": None}), 400
+def _error(status, message):
+    return jsonify({"code": status, "msg": message, "data": None}), status
 
+
+def _publish_target(account_id):
+    """校验账号可用，返回 (发布页地址, cookie 路径, 账号名) 或错误响应。"""
     record = get_account_record(account_id)
     if not record:
-        return jsonify({"code": 404, "msg": "账号不存在", "data": None}), 404
+        return None, _error(404, "账号不存在")
+
     url = PUBLISH_URLS.get(record.get("type"))
     if not url:
-        return jsonify({"code": 400, "msg": "暂不支持该平台", "data": None}), 400
+        return None, _error(400, "暂不支持该平台")
 
     cookie_file_path = Path(BASE_DIR / "cookiesFile" / (record.get("filePath") or ""))
     if not record.get("filePath") or not cookie_file_path.exists():
-        return jsonify({
-            "code": 404,
-            "msg": "Cookie 文件不存在，请先登录",
-            "data": None,
-        }), 404
+        return None, _error(404, "Cookie 文件不存在，请先登录")
 
+    return (url, cookie_file_path, record.get("userName") or ""), None
+
+
+def _reserve_browser(account_id):
+    """同一账号只允许一个窗口；返回 False 表示已有窗口在开。"""
     with _open_lock:
         if account_id in _open_accounts:
-            return jsonify({"code": 409, "msg": "该账号的浏览器已打开", "data": None}), 409
+            return False
         _open_accounts.add(account_id)
+        return True
 
+
+@account_bp.route("/openAccount", methods=['POST'])
+def open_account():
+    """使用账号已保存的 Cookie 打开平台发布页。"""
+    account_id = (request.get_json(silent=True) or {}).get("id")
+    if not isinstance(account_id, int):
+        return _error(400, "账号 id 无效")
+
+    target, error = _publish_target(account_id)
+    if error:
+        return error
+    if not _reserve_browser(account_id):
+        return _error(409, "该账号的浏览器已打开")
+
+    url, cookie_file_path, user_name = target
     threading.Thread(
         target=_open_worker,
-        args=(account_id, cookie_file_path, url, record.get("userName") or ""),
+        args=(account_id, cookie_file_path, url, user_name),
         daemon=True,
     ).start()
     return jsonify({"code": 200, "msg": "已打开发布页", "data": None}), 200

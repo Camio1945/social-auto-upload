@@ -89,35 +89,43 @@ def is_active():
     return _capture() is not None
 
 
+def _matches(response, marker):
+    """只看该平台「提交作品」的接口，避免误抓页面上的其他 ID。"""
+    host, needles = marker
+    url = response.url or ""
+    return host in url and any(needle in url for needle in needles)
+
+
+async def _read_payload(response):
+    """读响应体：少数平台把 JSON 当纯文本返回，两种都兜住；读不出来返回 None。"""
+    try:
+        content_type = (response.headers or {}).get("content-type", "")
+        if "json" in content_type.lower():
+            return await response.json()
+        return json.loads(await response.text())
+    except Exception:
+        return None
+
+
+def _collect_ids(capture, platform_type, payload):
+    for key, value in _walk(payload):
+        if key in CAPTURE_KEYS[platform_type] and _looks_like_id(value):
+            capture["ids"].append((key, str(value).strip()))
+
+
 async def _consume(response):
     capture = _capture()
     if not capture:
         return
     platform_type = capture["type"]
     marker = URL_MARKERS.get(platform_type)
-    if not marker:
+    if not marker or not _matches(response, marker):
         return
 
-    host, needles = marker
-    url = response.url or ""
-    if host not in url or not any(needle in url for needle in needles):
+    payload = await _read_payload(response)
+    if payload is None or _capture() is not capture:  # 读取期间发布可能已结束
         return
-
-    try:
-        content_type = (response.headers or {}).get("content-type", "")
-        if "json" in content_type.lower():
-            payload = await response.json()
-        else:
-            # 少数平台把 JSON 当纯文本返回，这里兜底解析一次
-            payload = json.loads(await response.text())
-    except Exception:
-        return
-
-    if not capture:  # 读取响应期间发布可能已结束
-        return
-    for key, value in _walk(payload):
-        if key in CAPTURE_KEYS[platform_type] and _looks_like_id(value):
-            capture["ids"].append((key, str(value).strip()))
+    _collect_ids(capture, platform_type, payload)
 
 
 def attach(page):
@@ -130,9 +138,11 @@ def attach(page):
         if not is_active():
             return
         try:
-            task = asyncio.ensure_future(_consume(response))
+            loop = asyncio.get_running_loop()
         except RuntimeError:
+            # 没有事件循环时直接放弃：先建协程再失败会留下未 await 的告警
             return
+        task = loop.create_task(_consume(response))
         capture["tasks"].add(task)
         task.add_done_callback(capture["tasks"].discard)
 
