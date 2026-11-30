@@ -155,7 +155,7 @@ class TiktokVideo(object):
         try:
             await page.wait_for_selector('iframe[data-tt="Upload_index_iframe"], div.upload-container', timeout=10000)
             tiktok_logger.info("Either iframe or div appeared.")
-        except Exception as e:
+        except Exception:
             tiktok_logger.error("Neither iframe nor div appeared within the timeout.")
 
         await self.choose_base_locator(page)

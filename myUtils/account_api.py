@@ -350,7 +350,7 @@ def updateUserinfo():
             "msg": "该名称已在此平台添加过账号",
             "data": None
         }), 409
-    except Exception as e:
+    except Exception:
         return jsonify({
             "code": 500,
             "msg": "update failed!",

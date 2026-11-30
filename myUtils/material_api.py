@@ -180,7 +180,7 @@ def get_all_files():
                 "msg": "success",
                 "data": data
             }), 200
-    except Exception as e:
+    except Exception:
         return jsonify({
             "code": 500,
             "msg": "get file failed!",
@@ -227,7 +227,7 @@ def delete_file():
                 "filename": record['filename']
             }
         }), 200
-    except Exception as e:
+    except Exception:
         return jsonify({
             "code": 500,
             "msg": "delete failed!",
