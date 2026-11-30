@@ -126,11 +126,11 @@ def load_config():
     return {
         "enabled": values.get("keepalive_enabled", "0") == "1",
         "intervalMinutes": _interval_from(values.get("keepalive_interval_minutes")),
-        "lastRunAt": values.get("keepalive_last_run_at"),
-        "lastResult": values.get("keepalive_last_result"),
-        "lastMessage": values.get("keepalive_last_message"),
-        "lastCookieWriteAt": values.get("keepalive_last_cookie_write_at"),
-        "nextRunAt": values.get("keepalive_next_run_at"),
+        "lastRunAt": values.get("keepalive_last_run_at") or "",
+        "lastResult": values.get("keepalive_last_result") or "",
+        "lastMessage": values.get("keepalive_last_message") or "",
+        "lastCookieWriteAt": values.get("keepalive_last_cookie_write_at") or "",
+        "nextRunAt": values.get("keepalive_next_run_at") or "",
     }
 
 

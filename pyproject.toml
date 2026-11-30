@@ -30,6 +30,10 @@ web = [
 [tool.uv]
 package = true
 
+[tool.pytest.ini_options]
+# 只收 tests/；target/ 是门禁产物，examples/ 里的脚本不是用例
+testpaths = ["tests"]
+
 [tool.setuptools]
 py-modules = ["cli_main", "conf"]
 include-package-data = true
