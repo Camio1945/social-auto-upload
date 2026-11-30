@@ -19,6 +19,13 @@ from myUtils.auth import resolve_cookie_path
 
 TENCENT_TYPE = 2
 PLATFORM_URL = "https://channels.weixin.qq.com/platform"
+# 创作者中心的未签名接口：只校验登录 Cookie，用来确认登录态是否还有效
+AUTH_API_URL = (
+    "https://channels.weixin.qq.com/micro/interaction/cgi-bin"
+    "/mmfinderassistant-bin/auth/auth_data"
+)
+AUTH_REFERER = "https://channels.weixin.qq.com/micro/interaction/comment"  # 实测可用值
+API_TIMEOUT_MS = 30000
 DEFAULT_INTERVAL_MINUTES = 60
 MIN_INTERVAL_MINUTES = 10
 MAX_INTERVAL_MINUTES = 1440
@@ -169,7 +176,7 @@ def _load_state(cookie_path):
 
 
 def _write_state_atomic(cookie_path, state):
-    """原子替换，避免发布/评论流程刚好读到写了一半的 Cookie 文件。"""
+    """原子替换，避免发布流程刚好读到写了一半的 Cookie 文件。"""
     temp_path = cookie_path.with_name(cookie_path.name + ".tmp")
     temp_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(temp_path, cookie_path)
@@ -199,9 +206,48 @@ async def _open_platform_page(context):
         await page.close()
 
 
+class LoginInvalidError(RuntimeError):
+    """接口正常返回但缺少 finderUsername：登录态明确失效，与请求异常区分。"""
+
+
+async def _auth_headers(context):
+    cookies = await context.cookies()
+    uin = next((c["value"] for c in cookies if c["name"] == "wxuin"), "")
+    return {
+        "content-type": "application/json",
+        "origin": "https://channels.weixin.qq.com",
+        "referer": AUTH_REFERER,
+        "x-wechat-uin": uin,
+    }
+
+
+async def _check_login(context):
+    """调一次 auth_data：拿不到 finderUsername 就判定登录态已失效。"""
+    headers = await _auth_headers(context)
+    payload = {
+        "timestamp": str(int(time.time() * 1000)),
+        "_log_finder_uin": "",
+        "_log_finder_id": "",
+        "rawKeyBuff": "",
+        "pluginSessionId": None,
+        "reqScene": 7,
+    }
+    response = await context.request.post(
+        AUTH_API_URL, headers=headers, data=json.dumps(payload), timeout=API_TIMEOUT_MS
+    )
+    if not response.ok:
+        raise RuntimeError(f"视频号接口请求失败：HTTP {response.status}")
+    data = await response.json()
+    if data.get("errCode") not in (0, None):
+        message = data.get("errMsg") or f"errCode={data.get('errCode')}"
+        raise RuntimeError(f"视频号接口返回异常：{message}")
+    finder = (data.get("data") or {}).get("finderUser") or {}
+    if not finder.get("finderUsername"):
+        raise LoginInvalidError("视频号登录态无效，请重新登录后再试")
+
+
 async def _touch_account(cookie_path):
     """访问页面并回写 Cookie；只有远端明确判定无登录态才算失效。"""
-    from myUtils.wechat_comment import WechatAuthError, WechatCommentClient
     from patchright.async_api import async_playwright
     from utils.base_social_media import set_init_script
 
@@ -213,8 +259,8 @@ async def _touch_account(cookie_path):
             context = await set_init_script(context)
             await _open_platform_page(context)
             try:
-                await WechatCommentClient(context).connect()
-            except WechatAuthError as exc:
+                await _check_login(context)
+            except LoginInvalidError as exc:
                 return False, str(exc), False
             state = await context.storage_state()
             wrote = _sync_cookie_file(cookie_path, state)
@@ -309,18 +355,10 @@ def run_once():
         _job_lock.release()
 
 
-def _busy_elsewhere():
-    try:
-        from myUtils.comment_api import is_busy
-        return is_busy()
-    except Exception:
-        return False
-
-
 def _tick():
     if not load_config()["enabled"]:
         return
-    if _busy_elsewhere() or not _is_due():
+    if not _is_due():
         return
     run_once()
 

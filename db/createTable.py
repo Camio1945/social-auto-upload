@@ -74,65 +74,6 @@ CREATE TABLE IF NOT EXISTS publish_log (
 '''
 
 
-# 平台作品表：一条记录对应某账号在某平台的一个作品，评论挂在作品下
-CREATE_PLATFORM_POST_SQL = '''
-CREATE TABLE IF NOT EXISTS platform_post (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    accountId INTEGER NOT NULL,
-    type INTEGER NOT NULL,
-    platformPostId TEXT NOT NULL,
-    title TEXT,
-    coverUrl TEXT,
-    shareUrl TEXT,
-    commentCount INTEGER DEFAULT 0,
-    publishedAt TEXT,
-    lastSyncedAt TEXT
-)
-'''
-
-# 同一平台内作品 ID 唯一，作为同步时的幂等键
-CREATE_PLATFORM_POST_UNIQUE_INDEX_SQL = '''
-CREATE UNIQUE INDEX IF NOT EXISTS idx_platform_post_type_post
-    ON platform_post (type, platformPostId)
-'''
-
-# 评论表：远端字段可被同步覆盖，isHandled / handledAt 只由本地操作写入
-CREATE_COMMENT_SQL = '''
-CREATE TABLE IF NOT EXISTS comment (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    postId INTEGER NOT NULL,
-    type INTEGER NOT NULL,
-    platformCommentId TEXT NOT NULL,
-    authorId TEXT,
-    authorName TEXT,
-    authorAvatar TEXT,
-    content TEXT,
-    likeCount INTEGER DEFAULT 0,
-    replyCount INTEGER DEFAULT 0,
-    ipLabel TEXT,
-    platformCreatedAt TEXT,
-    fetchedAt TEXT,
-    userDigged INTEGER NOT NULL DEFAULT 0,
-    isHandled INTEGER NOT NULL DEFAULT 0,
-    handledAt TEXT,
-    FOREIGN KEY (postId) REFERENCES platform_post (id)
-)
-'''
-
-CREATE_COMMENT_UNIQUE_INDEX_SQL = '''
-CREATE UNIQUE INDEX IF NOT EXISTS idx_comment_type_platform_id
-    ON comment (type, platformCommentId)
-'''
-
-CREATE_COMMENT_POST_INDEX_SQL = '''
-CREATE INDEX IF NOT EXISTS idx_comment_post_id ON comment (postId)
-'''
-
-CREATE_COMMENT_HANDLED_INDEX_SQL = '''
-CREATE INDEX IF NOT EXISTS idx_comment_handled ON comment (isHandled)
-'''
-
-
 # 作品库：一次发布动作（同一批标题发往多个平台）只保留一条记录。
 # 每个平台一列链接，点击可直接进入该平台的作品/评论页；小红书只保留链接位。
 CREATE_PUBLISHED_WORK_SQL = '''
@@ -164,26 +105,6 @@ CREATE_PUBLISHED_WORK_TIME_INDEX_SQL = '''
 CREATE INDEX IF NOT EXISTS idx_published_work_published_at
     ON published_work (publishedAt)
 '''
-
-
-def ensure_comment_tables(cursor):
-    """创建评论相关表与索引（幂等），建库脚本与后端启动时都会调用。"""
-    cursor.execute(CREATE_PLATFORM_POST_SQL)
-    cursor.execute(CREATE_PLATFORM_POST_UNIQUE_INDEX_SQL)
-    cursor.execute(CREATE_COMMENT_SQL)
-    cursor.execute(CREATE_COMMENT_UNIQUE_INDEX_SQL)
-    cursor.execute(CREATE_COMMENT_POST_INDEX_SQL)
-    cursor.execute(CREATE_COMMENT_HANDLED_INDEX_SQL)
-    ensure_comment_columns(cursor)
-
-
-def ensure_comment_columns(cursor):
-    """为旧库补上新增字段（幂等）。"""
-    cursor.execute("PRAGMA table_info(comment)")
-    columns = [row[1] for row in cursor.fetchall()]
-    if columns and "userDigged" not in columns:
-        cursor.execute("ALTER TABLE comment ADD COLUMN userDigged INTEGER NOT NULL DEFAULT 0")
-        print("✅ comment 已添加 userDigged 字段")
 
 
 def ensure_published_work_table(cursor):
@@ -272,7 +193,6 @@ def main():
     ensure_last_checked_column(cursor)
     cursor.execute(CREATE_FILE_RECORDS_SQL)
     cursor.execute(CREATE_PUBLISH_LOG_SQL)
-    ensure_comment_tables(cursor)
     ensure_published_work_table(cursor)
 
     conn.commit()

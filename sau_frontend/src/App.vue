@@ -44,10 +44,6 @@
               <el-icon><Files /></el-icon>
               <span>作品库</span>
             </el-menu-item>
-            <el-menu-item index="/comment-management">
-              <el-icon><ChatDotRound /></el-icon>
-              <span>评论管理</span>
-            </el-menu-item>
             <el-menu-item index="/about">
               <el-icon><DataAnalysis /></el-icon>
               <span>关于</span>
@@ -91,7 +87,6 @@ import {
   Upload,
   CollectionTag,
   Document,
-  ChatDotRound,
   Files
 } from '@element-plus/icons-vue'
 

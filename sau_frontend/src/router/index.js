@@ -6,7 +6,6 @@ import MaterialManagement from '../views/MaterialManagement.vue'
 import PublishCenter from '../views/PublishCenter.vue'
 import PublishHistory from '../views/PublishHistory.vue'
 import WorkLibrary from '../views/WorkLibrary.vue'
-import CommentManagement from '../views/CommentManagement.vue'
 import About from '../views/About.vue'
 
 const routes = [
@@ -51,12 +50,6 @@ const routes = [
     name: 'WorkLibrary',
     component: WorkLibrary,
     meta: { title: '作品库', filePath: 'sau_frontend/src/views/WorkLibrary.vue' }
-  },
-  {
-    path: '/comment-management',
-    name: 'CommentManagement',
-    component: CommentManagement,
-    meta: { title: '评论管理', filePath: 'sau_frontend/src/views/CommentManagement.vue' }
   },
   {
     path: '/about',
