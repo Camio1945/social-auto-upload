@@ -13,14 +13,14 @@
 - 作为历史版本保留
 - 作为过去 API / Web 封装思路的参考
 - 不承诺当前一定可直接运行
-- 不承诺和当前 `uploader/`、`sau_cli.py` 的最新实现完全同步
+- 不承诺和当前 `uploader/`、`sau_cli/` 的最新实现完全同步
 
 ## 为什么单独拆出来说明
 
 当前工程正在整体重构，主线已经切到：
 
 - `uploader/`：核心平台实现
-- `sau_cli.py`：CLI 主入口
+- `sau_cli/`：CLI 主入口（包）
 - `skills/`：面向 agent 的 skill
 
 所以 README 不再把 Web 版本当成主入口来介绍，避免让新用户误以为这是当前最稳定的使用方式。
@@ -44,6 +44,6 @@
 如果你要使用当前主线能力，优先看：
 
 - `uploader/`
-- `sau_cli.py`
+- `sau_cli/`
 - `docs/CLI.md`
 - `skills/douyin-upload/SKILL.md`

@@ -11,6 +11,7 @@ used by every other uploader in this project.
 Login is interactive (Google account, no QR code): the browser opens, the user signs in, and
 the storage_state is saved. Reuse it afterwards for fully unattended uploads.
 """
+
 import asyncio
 from pathlib import Path
 
@@ -90,8 +91,9 @@ async def youtube_cookie_gen(account_file, headless: bool = False):
         else:
             youtube_logger.error(_msg("😵", "等待登录超时，未保存登录态"))
         await browser.close()
-        return _build_login_result(ok, "logged_in" if ok else "timeout",
-                                   "登录成功" if ok else "登录超时", account_file, page.url)
+        return _build_login_result(
+            ok, "logged_in" if ok else "timeout", "登录成功" if ok else "登录超时", account_file, page.url
+        )
 
 
 async def youtube_setup(account_file, handle: bool = False, return_detail: bool = False, headless: bool = False):
@@ -137,11 +139,11 @@ async def _fill_editable(page: Page, selector: str, text: str):
     await page.keyboard.press("Control+A")
     await page.keyboard.press("Delete")
     try:
-        await box.fill(text)            # 一次性灌入，不逐字触发 # 话题自动补全
+        await box.fill(text)  # 一次性灌入，不逐字触发 # 话题自动补全
     except Exception:
-        await box.type(text, delay=6)   # 个别 contenteditable 不支持 fill 时退回逐字输入
+        await box.type(text, delay=6)  # 个别 contenteditable 不支持 fill 时退回逐字输入
     await page.wait_for_timeout(400)
-    await _dismiss_autocomplete(page)   # 收尾关掉可能弹出的补全浮层
+    await _dismiss_autocomplete(page)  # 收尾关掉可能弹出的补全浮层
 
 
 async def _click_if_present(page: Page, selector: str, timeout: int = 4000) -> bool:
@@ -171,7 +173,9 @@ async def _wait_upload_complete(page: Page, max_polls: int = 360) -> bool:
             except Exception:
                 pass
         if txt:
-            if any(k in txt for k in ("处理", "检查", "上传完成", "已上传", "Processing", "complete", "Checks", "Finished")):
+            if any(
+                k in txt for k in ("处理", "检查", "上传完成", "已上传", "Processing", "complete", "Checks", "Finished")
+            ):
                 youtube_logger.info(_msg("✅", f"上传完成: {txt[:40]}"))
                 return True
             if txt != last:
@@ -183,9 +187,20 @@ async def _wait_upload_complete(page: Page, max_polls: int = 360) -> bool:
 
 
 class YouTubeVideo(BaseVideoUploader):
-    def __init__(self, title, file_path, tags, account_file, *,
-                 description="", thumbnail_path=None, playlist=None,
-                 visibility="public", debug=DEBUG_MODE, headless=False):
+    def __init__(
+        self,
+        title,
+        file_path,
+        tags,
+        account_file,
+        *,
+        description="",
+        thumbnail_path=None,
+        playlist=None,
+        visibility="public",
+        debug=DEBUG_MODE,
+        headless=False,
+    ):
         self.title = title
         self.file_path = str(file_path)
         self.tags = tags or []
@@ -199,7 +214,8 @@ class YouTubeVideo(BaseVideoUploader):
 
     async def upload(self, playwright: Playwright) -> None:
         browser = await playwright.chromium.launch(
-            headless=self.headless, channel="chrome",
+            headless=self.headless,
+            channel="chrome",
             proxy={"server": YT_PROXY} if YT_PROXY else None,
         )
         context = await browser.new_context(storage_state=self.account_file)
@@ -207,118 +223,19 @@ class YouTubeVideo(BaseVideoUploader):
         page = await context.new_page()
         page.set_default_timeout(60000)
 
-        youtube_logger.info(_msg("🎬", f"开始上传: {Path(self.file_path).name}"))
-        await page.goto(UPLOAD_URL, wait_until="domcontentloaded")
-        await page.wait_for_timeout(3000)
-        if "accounts.google.com" in page.url or "signin" in page.url.lower():
+        if not await self._open_studio(page):
             await browser.close()
             raise RuntimeError("YouTube 登录态失效，请重新执行 login")
 
-        # 1) 选择视频文件
-        file_input = page.locator('input[type="file"]').first
-        await file_input.wait_for(state="attached", timeout=60000)
-        await file_input.set_input_files(self.file_path)
-
-        # 2) 等详情对话框
-        await page.locator("#title-textarea").wait_for(state="visible", timeout=120000)
-
-        # 3) 标题
-        youtube_logger.info(_msg("✍️", "填写标题"))
-        await _fill_editable(page, "#title-textarea #textbox", self.title[:100])
-
-        # 4) 简介
-        if self.description.strip():
-            youtube_logger.info(_msg("✍️", "填写简介"))
-            await _fill_editable(page, "#description-textarea #textbox", self.description)
-
-        # 5) 封面（处理到一定进度才允许传，失败不致命）
-        if self.thumbnail_path and Path(self.thumbnail_path).exists():
-            try:
-                thumb_input = page.locator(
-                    "#file-loader input[type='file'], ytcp-thumbnail-uploader input[type='file']"
-                ).first
-                await thumb_input.wait_for(state="attached", timeout=20000)
-                await thumb_input.set_input_files(self.thumbnail_path)
-                await page.wait_for_timeout(2000)
-                youtube_logger.info(_msg("🖼️", "封面已上传"))
-            except Exception as exc:
-                youtube_logger.warning(_msg("⚠️", f"封面上传跳过（不影响发布）: {exc}"))
-
-        # 6) 加入播放列表（连载/系列追更）。弹窗务必关闭，否则挡住后续步骤。
-        if self.playlist:
-            try:
-                await _click_if_present(
-                    page, "#basics ytcp-text-dropdown-trigger, ytcp-video-metadata-playlists ytcp-dropdown-trigger", 8000)
-                await page.wait_for_timeout(1200)
-                existing = page.locator(
-                    f"tp-yt-paper-checkbox:has-text('{self.playlist}'), "
-                    f"ytcp-checkbox-group:has-text('{self.playlist}')").first
-                if await existing.count():
-                    await existing.click()
-                else:
-                    if await _click_if_present(page, "ytcp-button:has-text('New playlist'), ytcp-button:has-text('创建播放列表')", 4000):
-                        await page.wait_for_timeout(800)
-                        await _click_if_present(page, "tp-yt-paper-item:has-text('New playlist'), tp-yt-paper-item:has-text('新建播放列表')", 3000)
-                        title_box = page.locator("ytcp-playlist-metadata-editor #textbox, #create-playlist-form #textbox").first
-                        if await title_box.count():
-                            await title_box.click()
-                            await title_box.type(self.playlist, delay=6)
-                            await _click_if_present(page, "ytcp-button#create-button, tp-yt-paper-dialog ytcp-button:has-text('Create'), tp-yt-paper-dialog ytcp-button:has-text('创建')", 4000)
-            except Exception as exc:
-                youtube_logger.warning(_msg("⚠️", f"播放列表处理跳过（不影响发布）: {exc}"))
-            finally:
-                await _click_if_present(page, "ytcp-playlist-dialog #save-button, ytcp-button:has-text('Done'), ytcp-button:has-text('完成')", 3000)
-                await page.keyboard.press("Escape")
-                await page.wait_for_timeout(600)
-
-        # 7) 受众：非儿童向（必填）
-        if not await _click_if_present(page, "tp-yt-paper-radio-button[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", 10000):
-            await _click_if_present(page, "tp-yt-paper-radio-button:has-text('not made for kids'), tp-yt-paper-radio-button:has-text('不是面向儿童')", 6000)
-
-        # 8) 标签（“显示更多”里）
-        if self.tags:
-            try:
-                await _click_if_present(page, "#toggle-button", 6000)
-                await page.wait_for_timeout(800)
-                tag_input = page.locator("#tags-container #text-input, ytcp-form-input-container#tags-container input").first
-                await tag_input.click()
-                await tag_input.type(",".join(self.tags)[:500] + ",", delay=4)
-            except Exception as exc:
-                youtube_logger.warning(_msg("⚠️", f"标签填写跳过（不影响发布）: {exc}"))
-
-        # 9) 连点 Next 到“可见性”步骤
-        for _ in range(5):
-            vis = page.locator("tp-yt-paper-radio-button[name='PUBLIC']")
-            if await vis.count() and await vis.first.is_visible():
-                break
-            if not await _click_if_present(page, "#next-button", 6000):
-                await page.wait_for_timeout(1200)
-            await page.wait_for_timeout(1000)
-
-        # 10) 可见性
-        youtube_logger.info(_msg("🌐", f"设置可见性 = {self.visibility}"))
-        await _click_if_present(page, f"tp-yt-paper-radio-button[name='{VISIBILITY[self.visibility]}']", 10000)
-
-        # 10.5) 关键：等上传真正传完再发布。浏览器上传靠窗口开着传，
-        #       传到一半就点发布+关浏览器 = 上传被掐断卡在中途（如 76%）。
-        youtube_logger.info(_msg("📤", "等待上传完成（传完才发布）…"))
-        await _wait_upload_complete(page)
-
-        # 11) 发布
-        await page.wait_for_timeout(1200)
-        if not await _click_if_present(page, "#done-button", 15000):
-            youtube_logger.warning(_msg("🤔", "未找到发布按钮，可能上传未到可发布进度；请在窗口里手动发布"))
-        else:
-            await page.wait_for_timeout(4000)
-            video_url = ""
-            try:
-                link = page.locator("a[href*='youtu.be'], a[href*='watch?v=']").first
-                if await link.count():
-                    video_url = await link.get_attribute("href") or ""
-            except Exception:
-                pass
-            await _click_if_present(page, "ytcp-button:has-text('Close'), ytcp-button:has-text('关闭'), #close-button", 8000)
-            youtube_logger.success(_msg("🥳", f"发布完成（{self.visibility}）{(' ' + video_url) if video_url else ''}"))
+        await self._pick_video_file(page)
+        await self._fill_basics(page)
+        await self._apply_thumbnail(page)
+        await self._apply_playlist(page)
+        await self._apply_audience(page)
+        await self._apply_tags(page)
+        await self._goto_visibility_step(page)
+        await self._set_visibility(page)
+        await self._publish_after_upload(page)
 
         # 刷新 cookie
         try:
@@ -327,6 +244,164 @@ class YouTubeVideo(BaseVideoUploader):
             pass
         await page.wait_for_timeout(2000)
         await browser.close()
+
+    async def _open_studio(self, page: Page) -> bool:
+        """打开上传页，返回登录态是否仍然有效。"""
+        youtube_logger.info(_msg("🎬", f"开始上传: {Path(self.file_path).name}"))
+        await page.goto(UPLOAD_URL, wait_until="domcontentloaded")
+        await page.wait_for_timeout(3000)
+        return not ("accounts.google.com" in page.url or "signin" in page.url.lower())
+
+    async def _pick_video_file(self, page: Page):
+        """选择视频文件，并等详情对话框出现。"""
+        file_input = page.locator('input[type="file"]').first
+        await file_input.wait_for(state="attached", timeout=60000)
+        await file_input.set_input_files(self.file_path)
+        await page.locator("#title-textarea").wait_for(state="visible", timeout=120000)
+
+    async def _fill_basics(self, page: Page):
+        """标题与简介。"""
+        youtube_logger.info(_msg("✍️", "填写标题"))
+        await _fill_editable(page, "#title-textarea #textbox", self.title[:100])
+        if self.description.strip():
+            youtube_logger.info(_msg("✍️", "填写简介"))
+            await _fill_editable(page, "#description-textarea #textbox", self.description)
+
+    async def _apply_thumbnail(self, page: Page):
+        """封面：处理到一定进度才允许传，失败不致命。"""
+        if not (self.thumbnail_path and Path(self.thumbnail_path).exists()):
+            return
+        try:
+            thumb_input = page.locator(
+                "#file-loader input[type='file'], ytcp-thumbnail-uploader input[type='file']"
+            ).first
+            await thumb_input.wait_for(state="attached", timeout=20000)
+            await thumb_input.set_input_files(self.thumbnail_path)
+            await page.wait_for_timeout(2000)
+            youtube_logger.info(_msg("🖼️", "封面已上传"))
+        except Exception as exc:
+            youtube_logger.warning(_msg("⚠️", f"封面上传跳过（不影响发布）: {exc}"))
+
+    async def _apply_playlist(self, page: Page):
+        """加入播放列表（连载/系列追更）。弹窗务必关闭，否则挡住后续步骤。"""
+        if not self.playlist:
+            return
+        try:
+            await _click_if_present(
+                page, "#basics ytcp-text-dropdown-trigger, ytcp-video-metadata-playlists ytcp-dropdown-trigger", 8000
+            )
+            await page.wait_for_timeout(1200)
+            if not await self._pick_existing_playlist(page):
+                await self._create_playlist(page)
+        except Exception as exc:
+            youtube_logger.warning(_msg("⚠️", f"播放列表处理跳过（不影响发布）: {exc}"))
+        finally:
+            await _click_if_present(
+                page,
+                "ytcp-playlist-dialog #save-button, ytcp-button:has-text('Done'), ytcp-button:has-text('完成')",
+                3000,
+            )
+            await page.keyboard.press("Escape")
+            await page.wait_for_timeout(600)
+
+    async def _pick_existing_playlist(self, page: Page) -> bool:
+        """勾选已存在的同名播放列表，返回是否勾上。"""
+        existing = page.locator(
+            f"tp-yt-paper-checkbox:has-text('{self.playlist}'), ytcp-checkbox-group:has-text('{self.playlist}')"
+        ).first
+        if not await existing.count():
+            return False
+        await existing.click()
+        return True
+
+    async def _create_playlist(self, page: Page):
+        """新建播放列表并填入标题。"""
+        created = await _click_if_present(
+            page, "ytcp-button:has-text('New playlist'), ytcp-button:has-text('创建播放列表')", 4000
+        )
+        if not created:
+            return
+        await page.wait_for_timeout(800)
+        await _click_if_present(
+            page, "tp-yt-paper-item:has-text('New playlist'), tp-yt-paper-item:has-text('新建播放列表')", 3000
+        )
+        title_box = page.locator("ytcp-playlist-metadata-editor #textbox, #create-playlist-form #textbox").first
+        if not await title_box.count():
+            return
+        await title_box.click()
+        await title_box.type(self.playlist, delay=6)
+        await _click_if_present(
+            page,
+            "ytcp-button#create-button, tp-yt-paper-dialog ytcp-button:has-text('Create'), "
+            "tp-yt-paper-dialog ytcp-button:has-text('创建')",
+            4000,
+        )
+
+    async def _apply_audience(self, page: Page):
+        """受众：非儿童向（必填）。"""
+        if await _click_if_present(page, "tp-yt-paper-radio-button[name='VIDEO_MADE_FOR_KIDS_NOT_MFK']", 10000):
+            return
+        await _click_if_present(
+            page,
+            "tp-yt-paper-radio-button:has-text('not made for kids'), tp-yt-paper-radio-button:has-text('不是面向儿童')",
+            6000,
+        )
+
+    async def _apply_tags(self, page: Page):
+        """标签（“显示更多”里）。"""
+        if not self.tags:
+            return
+        try:
+            await _click_if_present(page, "#toggle-button", 6000)
+            await page.wait_for_timeout(800)
+            tag_input = page.locator(
+                "#tags-container #text-input, ytcp-form-input-container#tags-container input"
+            ).first
+            await tag_input.click()
+            await tag_input.type(",".join(self.tags)[:500] + ",", delay=4)
+        except Exception as exc:
+            youtube_logger.warning(_msg("⚠️", f"标签填写跳过（不影响发布）: {exc}"))
+
+    async def _goto_visibility_step(self, page: Page):
+        """连点 Next 到“可见性”步骤。"""
+        for _ in range(5):
+            vis = page.locator("tp-yt-paper-radio-button[name='PUBLIC']")
+            if await vis.count() and await vis.first.is_visible():
+                break
+            if not await _click_if_present(page, "#next-button", 6000):
+                await page.wait_for_timeout(1200)
+            await page.wait_for_timeout(1000)
+
+    async def _set_visibility(self, page: Page):
+        """设置可见性。"""
+        youtube_logger.info(_msg("🌐", f"设置可见性 = {self.visibility}"))
+        await _click_if_present(page, f"tp-yt-paper-radio-button[name='{VISIBILITY[self.visibility]}']", 10000)
+
+    async def _publish_after_upload(self, page: Page):
+        """等上传真正传完再发布。浏览器上传靠窗口开着传，
+        若上传到一半就点发布并关闭浏览器，上传会被掐断卡在中途（如 76%）。"""
+        youtube_logger.info(_msg("📤", "等待上传完成（传完才发布）…"))
+        await _wait_upload_complete(page)
+        await page.wait_for_timeout(1200)
+        if not await _click_if_present(page, "#done-button", 15000):
+            youtube_logger.warning(_msg("🤔", "未找到发布按钮，可能上传未到可发布进度；请在窗口里手动发布"))
+            return
+        await page.wait_for_timeout(4000)
+        video_url = await self._read_video_url(page)
+        await _click_if_present(
+            page, "ytcp-button:has-text('Close'), ytcp-button:has-text('关闭'), #close-button", 8000
+        )
+        youtube_logger.success(_msg("🥳", f"发布完成（{self.visibility}）{(' ' + video_url) if video_url else ''}"))
+
+    async def _read_video_url(self, page: Page) -> str:
+        """发布完成后弹窗里的作品链接，拿不到就返回空串。"""
+        try:
+            link = page.locator("a[href*='youtu.be'], a[href*='watch?v=']").first
+            if await link.count():
+                return await link.get_attribute("href") or ""
+        except Exception:
+            pass
+        return ""
 
     async def main(self):
         async with async_playwright() as playwright:

@@ -9,12 +9,10 @@ def run_command(command: list[str]) -> None:
     subprocess.run(command, check=True)
 
 
-def main() -> None:
-    account = "account_a"
+def build_commands(account: str) -> list[list[str]]:
     # account_name is user-defined. One account_name maps to one account file.
     # You can prepare multiple account names and run them in parallel.
-
-    commands = [
+    return [
         ["sau", "kuaishou", "login", "--account", account],
         ["sau", "kuaishou", "check", "--account", account],
         [
@@ -44,7 +42,6 @@ def main() -> None:
             "--images",
             "videos/1.png",
             "videos/2.png",
-            "videos/3.png",
             "--title",
             "Kuaishou note title from Python",
             "--note",
@@ -55,7 +52,10 @@ def main() -> None:
         ],
     ]
 
-    for command in commands:
+
+def main() -> None:
+    account = "account_a"
+    for command in build_commands(account):
         run_command(command)
 
 

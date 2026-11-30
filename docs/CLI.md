@@ -15,8 +15,8 @@
 
 实现说明：
 
-- `sau_cli.py` 是当前 CLI 的主入口和唯一主要实现文件
-- `sau.exe` 是安装后在 Windows 虚拟环境里自动生成的命令入口，本质上还是调用 `sau_cli.py`
+- `sau_cli/` 是当前 CLI 的实现包：`app.py` 装配 parser 并作为入口，`parser.py` 注册各平台子命令，`dispatch.py` 分发动作，`accounts.py` 负责登录/校验，`uploaders*.py` 负责调用各平台实现，`models.py` 放请求模型
+- `sau.exe` 是安装后在 Windows 虚拟环境里自动生成的命令入口，本质上还是调用 `sau_cli:main`
 - 如果需要给 OpenClaw、Codex 等 agent 使用，可参考仓库内 skill：
   - `skills/douyin-upload/`
   - `skills/kuaishou-upload/`
@@ -27,7 +27,7 @@
 
 ## 安装 CLI 入口
 
-如果你希望直接使用 `sau` 命令，而不是手动执行 `python sau_cli.py`，先在项目根目录安装一次：
+如果你希望直接使用 `sau` 命令，而不是手动执行 `python -m sau_cli`，先在项目根目录安装一次：
 
 ```bash
 uv pip install -e .
@@ -280,4 +280,4 @@ Bilibili 额外要求：
 - 快手：支持多张图片，建议传真实不同文件，不要把同一路径重复多次
 - 小红书：支持多张图片，正文 `--note` 可选，但 `--title` 建议始终显式传入
 
-后续维护 CLI 时，优先看 `sau_cli.py`、`uploader/` 和 `skills/`。
+后续维护 CLI 时，优先看 `sau_cli/`、`uploader/` 和 `skills/`。

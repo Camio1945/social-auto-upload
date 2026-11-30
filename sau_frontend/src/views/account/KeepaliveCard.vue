@@ -23,9 +23,7 @@
           @change="handleIntervalChange"
         />
         <span class="unit">分钟</span>
-        <el-button size="small" :loading="running" :disabled="!enabled" @click="handleRunNow">
-          立即保活
-        </el-button>
+        <el-button size="small" :loading="running" :disabled="!enabled" @click="handleRunNow"> 立即保活 </el-button>
       </div>
 
       <div class="keepalive-row keepalive-status">
@@ -41,7 +39,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { accountApi } from '@/api/account'
 
@@ -52,6 +50,9 @@ const RESULT_TEXT = {
   skipped: '已跳过',
   error: '出错'
 }
+
+// 后台线程每分钟才检查一次，页面也需要跟着轮询才能拿到最新的执行时间
+const POLL_INTERVAL_MS = 30000
 
 const emit = defineEmits(['done'])
 
@@ -64,14 +65,19 @@ const lastResult = ref('')
 const lastMessage = ref('')
 const nextRunAt = ref('')
 
-const applyConfig = (config) => {
+const applyStatus = (config) => {
   if (!config) return
-  enabled.value = Boolean(config.enabled)
-  intervalMinutes.value = config.intervalMinutes || 60
   lastRunAt.value = config.lastRunAt || ''
   lastResult.value = config.lastResult || ''
   lastMessage.value = config.lastMessage || ''
   nextRunAt.value = config.nextRunAt || ''
+}
+
+const applyConfig = (config) => {
+  if (!config) return
+  enabled.value = Boolean(config.enabled)
+  intervalMinutes.value = config.intervalMinutes || 60
+  applyStatus(config)
 }
 
 const lastRunText = computed(() => {
@@ -83,7 +89,8 @@ const lastRunText = computed(() => {
 
 const nextRunText = computed(() => {
   if (!enabled.value) return '保活已关闭'
-  return nextRunAt.value || '调度中'
+  // 刚开启或改过间隔时后端会清空下次执行时间，等调度线程接手后才有具体时间
+  return nextRunAt.value || '即将执行（1 分钟内）'
 })
 
 const loadConfig = async () => {
@@ -93,6 +100,34 @@ const loadConfig = async () => {
   } catch (error) {
     console.error('获取保活配置失败:', error)
   }
+}
+
+// 轮询只刷新执行状态，不回写开关和间隔，避免打断正在编辑的输入框
+const refreshStatus = async () => {
+  try {
+    const res = await accountApi.getKeepaliveConfig()
+    applyStatus(res.data)
+  } catch (error) {
+    console.error('刷新保活状态失败:', error)
+  }
+}
+
+let pollTimer = null
+
+const stopPolling = () => {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+const startPolling = () => {
+  stopPolling()
+  pollTimer = setInterval(() => {
+    if (saving.value || running.value) return
+    if (document.visibilityState === 'hidden') return
+    refreshStatus()
+  }, POLL_INTERVAL_MS)
 }
 
 const saveConfig = async (payload) => {
@@ -137,7 +172,12 @@ const handleRunNow = async () => {
   }
 }
 
-onMounted(loadConfig)
+onMounted(() => {
+  loadConfig()
+  startPolling()
+})
+
+onBeforeUnmount(stopPolling)
 </script>
 
 <style lang="scss" scoped>

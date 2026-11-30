@@ -246,6 +246,6 @@ sau bilibili upload-video
 - 正确做法是让用户自己在本地终端执行 `sau bilibili login --account <name>`；如果二维码显示不完整，再提示用户打开 `qrcode.png`
 - `requirements.txt` 目前是历史兼容文件，不是主安装入口
 - `uploader/` 是核心实现目录
-- `sau_cli.py` 是当前 CLI 主入口
+- `sau_cli/` 是当前 CLI 主入口包（`sau = "sau_cli:main"`）
 - `docs/legacy-web.md` 是历史 Web 版本说明，不保证当前可用
 - Bilibili 首次运行时可能自动下载 `biliup`

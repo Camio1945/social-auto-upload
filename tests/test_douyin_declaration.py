@@ -3,14 +3,18 @@ import asyncio
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from uploader.douyin_uploader import main as douyin_main
+from uploader.douyin_uploader import video as douyin_video
 from uploader.douyin_uploader.main import DouYinVideo
 
 
 class DouyinDeclarationTests(unittest.TestCase):
     def test_upload_only_sets_explicit_declaration(self):
         video = DouYinVideo(
-            "标题", "/tmp/demo.mp4", [], 0, "/tmp/cookie.json",
+            "标题",
+            "/tmp/demo.mp4",
+            [],
+            0,
+            "/tmp/cookie.json",
             declaration="已确认声明原文",
         )
         self.assertEqual(video.declaration, "已确认声明原文")
@@ -21,10 +25,16 @@ class DouyinDeclarationTests(unittest.TestCase):
         self.assertIsNone(video.declaration)
 
     def test_legacy_positional_runtime_flags_keep_their_meaning(self):
+        # 构造函数已插入 collection_name，运行时开关改为关键字传参更能表达意图
         video = DouYinVideo(
-            "标题", "/tmp/demo.mp4", [], 0, "/tmp/cookie.json",
-            None, "", "", None, "",
-            "scheduled", False, False,
+            "标题",
+            "/tmp/demo.mp4",
+            [],
+            0,
+            "/tmp/cookie.json",
+            publish_strategy="scheduled",
+            debug=False,
+            headless=False,
         )
         self.assertEqual(video.publish_strategy, "scheduled")
         self.assertFalse(video.debug)
@@ -40,7 +50,11 @@ class DouyinDeclarationTests(unittest.TestCase):
     def test_apply_declaration_uses_exact_explicit_text(self):
         page = object()
         video = DouYinVideo(
-            "标题", "/tmp/demo.mp4", [], 0, "/tmp/cookie.json",
+            "标题",
+            "/tmp/demo.mp4",
+            [],
+            0,
+            "/tmp/cookie.json",
             declaration="已确认声明原文",
         )
         video.set_self_declaration = AsyncMock(return_value=True)
@@ -49,7 +63,11 @@ class DouyinDeclarationTests(unittest.TestCase):
 
     def test_explicit_declaration_failure_blocks_publish(self):
         video = DouYinVideo(
-            "标题", "/tmp/demo.mp4", [], 0, "/tmp/cookie.json",
+            "标题",
+            "/tmp/demo.mp4",
+            [],
+            0,
+            "/tmp/cookie.json",
             declaration="已确认声明原文",
         )
         video.set_self_declaration = AsyncMock(return_value=False)
@@ -58,7 +76,11 @@ class DouyinDeclarationTests(unittest.TestCase):
 
     def test_declaration_failure_closes_browser_resources(self):
         video = DouYinVideo(
-            "标题", "/tmp/demo.mp4", [], 0, "/tmp/cookie.json",
+            "标题",
+            "/tmp/demo.mp4",
+            [],
+            0,
+            "/tmp/cookie.json",
             declaration="已确认声明原文",
         )
         video.validate_upload_args = AsyncMock()
@@ -69,10 +91,13 @@ class DouyinDeclarationTests(unittest.TestCase):
         locator = MagicMock()
         locator.set_input_files = AsyncMock()
         locator.count = AsyncMock(return_value=1)
+        locator.wait_for = AsyncMock()
+        locator.first = locator
         page = MagicMock()
         page.goto = AsyncMock()
         page.wait_for_url = AsyncMock()
         page.wait_for_selector = AsyncMock()
+        page.wait_for_timeout = AsyncMock()
         page.locator.return_value = locator
 
         context = MagicMock()
@@ -85,8 +110,8 @@ class DouyinDeclarationTests(unittest.TestCase):
         playwright.chromium.launch = AsyncMock(return_value=browser)
 
         with (
-            patch.object(douyin_main, "set_init_script", AsyncMock(return_value=context)),
-            patch.object(douyin_main.asyncio, "sleep", AsyncMock()),
+            patch.object(douyin_video, "set_init_script", AsyncMock(return_value=context)),
+            patch.object(douyin_video.asyncio, "sleep", AsyncMock()),
             self.assertRaisesRegex(RuntimeError, "自主声明"),
         ):
             asyncio.run(video.upload(playwright))

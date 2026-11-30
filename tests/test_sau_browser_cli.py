@@ -73,27 +73,56 @@ class BrowserCliParserTests(unittest.TestCase):
             video_path = Path(tmp_dir) / "demo.mp4"
             video_path.write_bytes(b"video")
             parser = sau_cli.build_parser()
-            args = parser.parse_args([
-                "douyin", "upload-video", "--account", "creator",
-                "--file", str(video_path), "--title", "标题",
-                "--declaration", "已确认声明原文",
-            ])
+            args = parser.parse_args(
+                [
+                    "douyin",
+                    "upload-video",
+                    "--account",
+                    "creator",
+                    "--file",
+                    str(video_path),
+                    "--title",
+                    "标题",
+                    "--declaration",
+                    "已确认声明原文",
+                ]
+            )
         self.assertEqual(args.declaration, "已确认声明原文")
 
     def test_douyin_upload_video_has_no_implicit_declaration(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             video_path = Path(tmp_dir) / "demo.mp4"
             video_path.write_bytes(b"video")
-            args = sau_cli.build_parser().parse_args([
-                "douyin", "upload-video", "--account", "creator",
-                "--file", str(video_path), "--title", "标题",
-            ])
+            args = sau_cli.build_parser().parse_args(
+                [
+                    "douyin",
+                    "upload-video",
+                    "--account",
+                    "creator",
+                    "--file",
+                    str(video_path),
+                    "--title",
+                    "标题",
+                ]
+            )
         self.assertIsNone(args.declaration)
 
     def test_douyin_request_legacy_positional_runtime_flags_keep_their_meaning(self):
         request = sau_cli.DouyinVideoUploadRequest(
-            "creator", Path("demo.mp4"), "标题", "简介", [], 0,
-            None, None, None, "", "", "scheduled", False, False,
+            "creator",
+            Path("demo.mp4"),
+            "标题",
+            "简介",
+            [],
+            0,
+            None,
+            None,
+            None,
+            "",
+            "",
+            "scheduled",
+            False,
+            False,
         )
         self.assertEqual(request.publish_strategy, "scheduled")
         self.assertFalse(request.debug)
@@ -213,7 +242,7 @@ class BrowserCliDispatchTests(unittest.TestCase):
         )
 
         with (
-            patch("sau_cli.tencent_setup", new=AsyncMock(return_value=True)),
+            patch("sau_cli.uploaders_extra.tencent_setup", new=AsyncMock(return_value=True)),
             patch.object(sau_cli.TencentVideo, "tencent_upload_video", new=AsyncMock()) as mock_upload,
         ):
             asyncio.run(sau_cli.upload_tencent_video(request))
@@ -222,7 +251,7 @@ class BrowserCliDispatchTests(unittest.TestCase):
 
     def test_dispatch_xiaohongshu_check_prints_valid(self):
         args = Namespace(platform="xiaohongshu", action="check", account="creator")
-        with patch("sau_cli.check_xiaohongshu_account", new=AsyncMock(return_value=True)):
+        with patch("sau_cli.dispatch.check_xiaohongshu_account", new=AsyncMock(return_value=True)):
             code = asyncio.run(sau_cli.dispatch(args))
         self.assertEqual(code, 0)
 
@@ -234,12 +263,14 @@ class BrowserCliDispatchTests(unittest.TestCase):
             images=[Path("1.png")],
             title="图文标题",
             note="图文正文",
+            notef="",
+            bgm="",
             tags="测试,图文",
             schedule=0,
             debug=False,
             headless=True,
         )
-        with patch("sau_cli.upload_note", new=AsyncMock()) as mock_upload:
+        with patch("sau_cli.dispatch.upload_note", new=AsyncMock()) as mock_upload:
             asyncio.run(sau_cli.dispatch(args))
 
         request = mock_upload.await_args.args[0]
@@ -262,10 +293,11 @@ class BrowserCliDispatchTests(unittest.TestCase):
             product_link="",
             product_title="",
             declaration="已确认声明原文",
+            collection=None,
             debug=False,
             headless=True,
         )
-        with patch("sau_cli.upload_video", new=AsyncMock()) as mock_upload:
+        with patch("sau_cli.dispatch.upload_video", new=AsyncMock()) as mock_upload:
             asyncio.run(sau_cli.dispatch(args))
 
         request = mock_upload.await_args.args[0]
@@ -289,10 +321,11 @@ class BrowserCliDispatchTests(unittest.TestCase):
             short_title=None,
             category=None,
             draft=False,
+            collection=None,
             debug=False,
             headless=True,
         )
-        with patch("sau_cli.upload_tencent_video", new=AsyncMock()) as mock_upload:
+        with patch("sau_cli.dispatch.upload_tencent_video", new=AsyncMock()) as mock_upload:
             asyncio.run(sau_cli.dispatch(args))
 
         request = mock_upload.await_args.args[0]
@@ -313,7 +346,7 @@ class BrowserCliDispatchTests(unittest.TestCase):
             debug=False,
             headless=False,
         )
-        with patch("sau_cli.upload_xiaohongshu_video", new=AsyncMock()) as mock_upload:
+        with patch("sau_cli.dispatch.upload_xiaohongshu_video", new=AsyncMock()) as mock_upload:
             asyncio.run(sau_cli.dispatch(args))
 
         request = mock_upload.await_args.args[0]
@@ -334,7 +367,7 @@ class BrowserCliDispatchTests(unittest.TestCase):
             debug=False,
             headless=True,
         )
-        with patch("sau_cli.upload_xiaohongshu_note", new=AsyncMock()) as mock_upload:
+        with patch("sau_cli.dispatch.upload_xiaohongshu_note", new=AsyncMock()) as mock_upload:
             asyncio.run(sau_cli.dispatch(args))
 
         request = mock_upload.await_args.args[0]

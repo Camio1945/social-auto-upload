@@ -13,6 +13,7 @@
 
 注意：虎扑有 headless 检测，需配合反检测参数才能正常操作。
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +38,9 @@ HUPU_PUBLISH_URL = "https://bbs.hupu.com/newpost?tabkey=2"
 HUPU_POST_URL_PATTERN = re.compile(r"bbs\.hupu\.com/\d+\.html")
 
 # 反检测 UA
-_CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
+_CHROME_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36"
+)
 
 # 反 webdriver 检测脚本
 _STEALTH_SCRIPT = """
@@ -105,7 +108,9 @@ async def _new_stealth_page(context: BrowserContext) -> Page:
     return page
 
 
-async def hupu_cookie_gen(account_file, qrcode_callback=None, poll_interval: int = 3, max_checks: int = 120, headless: bool = False):
+async def hupu_cookie_gen(
+    account_file, qrcode_callback=None, poll_interval: int = 3, max_checks: int = 120, headless: bool = False
+):
     """QQ 扫码登录虎扑，保存 cookie。
 
     流程：打开虎扑登录页 → 点击 QQ 登录 → 截取 QQ 二维码 → 等待扫码完成 → 保存 storage_state。
@@ -114,80 +119,102 @@ async def hupu_cookie_gen(account_file, qrcode_callback=None, poll_interval: int
     account_file = _resolve_account_file(account_file)
     Path(account_file).parent.mkdir(parents=True, exist_ok=True)
     result = _build_login_result(False, "failed", "虎扑登录失败", account_file)
+    page: Page | None = None
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(**_build_launch_kwargs(headless=headless))
         context = await _create_stealth_context(browser)
         try:
             page = await _new_stealth_page(context)
-            await page.goto(HUPU_LOGIN_URL, timeout=60000, wait_until="load")
-            await page.wait_for_timeout(3000)
-
-            # 点击 QQ 登录按钮
-            qq_btn = page.get_by_role("button", name="qq QQ登录")
-            if not await qq_btn.count():
-                hupu_logger.error(_msg("😢", "未找到 QQ 登录按钮"))
-                result = _build_login_result(False, "failed", "未找到 QQ 登录按钮", account_file, page.url)
-                return result
-
-            await qq_btn.click()
-            await page.wait_for_timeout(5000)
-            hupu_logger.info(_msg("🏃", "已跳转到 QQ 登录页"))
-
-            # 从 QQ iframe 中获取二维码
-            qrcode_info = await _grab_qq_qrcode(page, context, account_file)
-
-            if qrcode_info:
-                await _emit_qrcode_callback(qrcode_callback, qrcode_info)
-                hupu_logger.info(_msg("🧍", "请用 QQ 手机版扫码登录"))
-            else:
-                hupu_logger.warning(_msg("⚠️", "未能获取 QQ 二维码，请在浏览器中手动扫码"))
-
-            # 轮询等待登录完成
-            for _ in range(max_checks):
-                current_url = page.url
-                # QQ 授权成功后会跳回虎扑首页
-                if "www.hupu.com" in current_url and "passport" not in current_url and "graph.qq.com" not in current_url:
-                    hupu_logger.info(_msg("🥳", f"登录成功，跳转到: {current_url}"))
-                    result = _build_login_result(True, "success", "虎扑 QQ 扫码登录成功", account_file, current_url)
-                    break
-                # 检查是否实际跳转到虎扑 passport 回调页（不是 redirect_uri 参数中包含）
-                if current_url.startswith("https://passport.hupu.com/pc/qqcallback"):
-                    await page.wait_for_timeout(5000)
-                    current_url = page.url
-                    hupu_logger.info(_msg("🥳", f"QQ 回调成功，当前: {current_url}"))
-                    result = _build_login_result(True, "success", "虎扑 QQ 扫码登录成功", account_file, current_url)
-                    break
-                # 检查 cookies 中是否出现 u（核心登录态）
-                cookies = await context.cookies()
-                if any(c.get("name") == "u" and c.get("value") for c in cookies):
-                    hupu_logger.info(_msg("🥳", f"登录成功（检测到 u cookie），当前: {current_url}"))
-                    result = _build_login_result(True, "success", "虎扑 QQ 扫码登录成功", account_file, current_url)
-                    break
-                await page.wait_for_timeout(poll_interval * 1000)
-            else:
-                result = _build_login_result(False, "timeout", "等待 QQ 扫码登录超时", account_file, page.url)
-
-            if result["success"]:
-                await asyncio.sleep(2)
-                # 确保跳转到首页加载完 cookie
-                if "www.hupu.com" not in page.url:
-                    await page.goto(HUPU_HOME_URL, timeout=30000, wait_until="domcontentloaded")
-                    await page.wait_for_timeout(3000)
-                await context.storage_state(path=account_file)
-                hupu_logger.success(_msg("🥳", f"cookie 已保存: {account_file}"))
+            result = await _login_via_qq(page, context, account_file, qrcode_callback, poll_interval, max_checks)
         except Exception as exc:
-            result = _build_login_result(False, "failed", str(exc), account_file, current_url=page.url if "page" in locals() else "")
+            result = _build_login_result(False, "failed", str(exc), account_file, current_url=page.url if page else "")
         finally:
-            # 清理临时二维码文件
-            qr_path = Path(account_file).parent / f"{Path(account_file).stem}_qq_qrcode.png"
-            if qr_path.exists():
-                qr_path.unlink()
+            _remove_temp_qrcode(account_file)
             if not result["success"]:
                 hupu_logger.error(_msg("😢", f"登录失败: {result['message']}"))
             await context.close()
             await browser.close()
     return result
+
+
+async def _login_via_qq(page, context, account_file, qrcode_callback, poll_interval, max_checks):
+    """打开登录页 → QQ 扫码 → 等登录态落定 → 保存 cookie，返回登录结果。"""
+    await page.goto(HUPU_LOGIN_URL, timeout=60000, wait_until="load")
+    await page.wait_for_timeout(3000)
+
+    qq_btn = page.get_by_role("button", name="qq QQ登录")
+    if not await qq_btn.count():
+        hupu_logger.error(_msg("😢", "未找到 QQ 登录按钮"))
+        return _build_login_result(False, "failed", "未找到 QQ 登录按钮", account_file, page.url)
+
+    await qq_btn.click()
+    await page.wait_for_timeout(5000)
+    hupu_logger.info(_msg("🏃", "已跳转到 QQ 登录页"))
+
+    await _show_qq_qrcode(page, context, account_file, qrcode_callback)
+    result = await _wait_login_done(page, context, account_file, poll_interval, max_checks)
+    if result["success"]:
+        await _persist_login_state(page, context, account_file)
+    return result
+
+
+async def _show_qq_qrcode(page, context, account_file, qrcode_callback):
+    """抓 QQ 二维码并回调给前端；抓不到时提示手动扫码。"""
+    qrcode_info = await _grab_qq_qrcode(page, context, account_file)
+    if qrcode_info:
+        await _emit_qrcode_callback(qrcode_callback, qrcode_info)
+        hupu_logger.info(_msg("🧍", "请用 QQ 手机版扫码登录"))
+    else:
+        hupu_logger.warning(_msg("⚠️", "未能获取 QQ 二维码，请在浏览器中手动扫码"))
+
+
+async def _wait_login_done(page, context, account_file, poll_interval, max_checks):
+    """轮询等待扫码登录完成。"""
+    for _ in range(max_checks):
+        current_url = await _detect_login_success(page, context)
+        if current_url:
+            return _build_login_result(True, "success", "虎扑 QQ 扫码登录成功", account_file, current_url)
+        await page.wait_for_timeout(poll_interval * 1000)
+    return _build_login_result(False, "timeout", "等待 QQ 扫码登录超时", account_file, page.url)
+
+
+async def _detect_login_success(page, context):
+    """单次探测登录态：已登录返回当前 URL，否则返回 None。"""
+    current_url = page.url
+    # QQ 授权成功后会跳回虎扑首页
+    if "www.hupu.com" in current_url and "passport" not in current_url and "graph.qq.com" not in current_url:
+        hupu_logger.info(_msg("🥳", f"登录成功，跳转到: {current_url}"))
+        return current_url
+    # 实际跳转到虎扑 passport 回调页（不是 redirect_uri 参数中包含）
+    if current_url.startswith("https://passport.hupu.com/pc/qqcallback"):
+        await page.wait_for_timeout(5000)
+        current_url = page.url
+        hupu_logger.info(_msg("🥳", f"QQ 回调成功，当前: {current_url}"))
+        return current_url
+    # 或者 cookies 里出现了 u（核心登录态）
+    cookies = await context.cookies()
+    if any(c.get("name") == "u" and c.get("value") for c in cookies):
+        hupu_logger.info(_msg("🥳", f"登录成功（检测到 u cookie），当前: {current_url}"))
+        return current_url
+    return None
+
+
+async def _persist_login_state(page, context, account_file):
+    """登录成功后补跳首页让 cookie 落定，再保存 storage_state。"""
+    await asyncio.sleep(2)
+    if "www.hupu.com" not in page.url:
+        await page.goto(HUPU_HOME_URL, timeout=30000, wait_until="domcontentloaded")
+        await page.wait_for_timeout(3000)
+    await context.storage_state(path=account_file)
+    hupu_logger.success(_msg("🥳", f"cookie 已保存: {account_file}"))
+
+
+def _remove_temp_qrcode(account_file):
+    """清理临时二维码文件。"""
+    qr_path = Path(account_file).parent / f"{Path(account_file).stem}_qq_qrcode.png"
+    if qr_path.exists():
+        qr_path.unlink()
 
 
 async def _grab_qq_qrcode(page: Page, context: BrowserContext, account_file: str) -> dict | None:
@@ -402,7 +429,7 @@ class HuPuVideo(BaseVideoUploader):
         """填写标题（4-40字）。"""
         title_field = page.get_by_placeholder("请输入标题（最少4个字，最多40个字）")
         await title_field.wait_for(state="visible", timeout=15000)
-        title = self.title[:self.max_title_length]
+        title = self.title[: self.max_title_length]
         await title_field.click()
         await title_field.fill(title)
         hupu_logger.info(_msg("🏷️", f"标题已填写: {title}"))
