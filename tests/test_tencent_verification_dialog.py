@@ -23,7 +23,10 @@ def test_wait_for_realtime_verification_saves_qr_and_resumes(tmp_path: Path):
             qr_path = tmp_path / "verification.png"
 
             async def dismiss_dialog():
-                await page.wait_for_timeout(150)
+                # 等二维码落盘再关弹窗：截图需要等元素稳定，固定 sleep 会与截图抢时序
+                deadline = asyncio.get_running_loop().time() + 2
+                while not qr_path.exists() and asyncio.get_running_loop().time() < deadline:
+                    await page.wait_for_timeout(20)
                 await page.locator("div.weui-desktop-dialog__wrp").evaluate("el => el.remove()")
 
             dismiss_task = asyncio.create_task(dismiss_dialog())
