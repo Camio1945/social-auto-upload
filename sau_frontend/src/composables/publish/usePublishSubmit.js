@@ -13,7 +13,7 @@ const validateForm = (form, selectedAccounts) => {
 // 按平台对账号分组，每个平台调用一次发布接口
 const groupByPlatform = (accounts) => {
   const groups = new Map()
-  accounts.forEach(account => {
+  accounts.forEach((account) => {
     if (!groups.has(account.type)) groups.set(account.type, [])
     groups.get(account.type).push(account)
   })
@@ -21,22 +21,30 @@ const groupByPlatform = (accounts) => {
 }
 
 // 构造单个平台的发布数据
-const buildPayload = (form, platformType, accounts) => ({
+const buildPayload = (form, platformType, accounts, publishBatchId) => ({
   type: platformType,
   title: form.title.trim(),
   userName: form.userName,
   tags: form.selectedTopics, // 不带#号的话题列表
-  fileList: form.fileList.map(file => file.path),
-  accountList: accounts.map(account => account.filePath),
+  fileList: form.fileList.map((file) => file.path),
+  accountList: accounts.map((account) => account.filePath),
   category: form.isOriginal ? 1 : 0, // 1表示原创，0表示非原创
+  // 同一次发布动作共用批次号，后端据此把多平台结果合并成作品库的一条记录
+  publishBatchId,
   // 平台专属字段只在对应平台发送
   productLink: platformType === 3 ? form.productLink.trim() : '',
   productTitle: platformType === 3 ? form.productTitle.trim() : '',
   isDraft: platformType === 2 ? form.isDraft : false
 })
 
+// 生成批次号：优先用浏览器原生 UUID
+const createPublishBatchId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  return `batch-${Date.now()}-${Math.random().toString(16).slice(2)}`
+}
+
 // 依次发布到各个平台，返回失败的平台列表（含编号与名称）
-const publishPlatforms = async (form, groups) => {
+const publishPlatforms = async (form, groups, publishBatchId) => {
   const failures = []
   let index = 0
   for (const [platformType, accounts] of groups) {
@@ -46,7 +54,7 @@ const publishPlatforms = async (form, groups) => {
       type: 'info'
     }
     try {
-      await http.post('/postVideo', buildPayload(form, platformType, accounts))
+      await http.post('/postVideo', buildPayload(form, platformType, accounts, publishBatchId))
     } catch (error) {
       console.error(`发布到${getPlatformName(platformType)}失败:`, error)
       failures.push({ type: platformType, name: getPlatformName(platformType) })
@@ -75,18 +83,18 @@ export function usePublishSubmit(form, selectedAccounts) {
     form.publishing = true
     try {
       const groups = groupByPlatform(selectedAccounts.value)
-      const failures = await publishPlatforms(form, groups)
+      const failures = await publishPlatforms(form, groups, createPublishBatchId())
       if (failures.length === 0) {
         form.publishStatus = { message: '发布成功', type: 'success' }
         resetFormAfterPublish(form)
       } else {
         // 只保留失败平台的账号，避免重试时向已成功平台重复发布
-        const failedTypes = new Set(failures.map(item => item.type))
+        const failedTypes = new Set(failures.map((item) => item.type))
         form.accountIds = selectedAccounts.value
-          .filter(account => failedTypes.has(account.type))
-          .map(account => account.id)
+          .filter((account) => failedTypes.has(account.type))
+          .map((account) => account.id)
         form.publishStatus = {
-          message: `发布完成，以下平台失败：${failures.map(item => item.name).join('、')}（已保留失败平台的账号，可重新发布）`,
+          message: `发布完成，以下平台失败：${failures.map((item) => item.name).join('、')}（已保留失败平台的账号，可重新发布）`,
           type: 'error'
         }
       }

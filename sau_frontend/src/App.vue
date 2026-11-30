@@ -4,7 +4,7 @@
       <el-aside :width="isCollapse ? '64px' : '200px'">
         <div class="sidebar">
           <div class="logo">
-            <img v-show="isCollapse" src="/vite.svg" alt="Logo" class="logo-img">
+            <img v-show="isCollapse" src="/vite.svg" alt="Logo" class="logo-img" />
             <h2 v-show="!isCollapse">自媒体自动化运营系统</h2>
           </div>
           <el-menu
@@ -40,6 +40,10 @@
               <el-icon><Document /></el-icon>
               <span>发布记录</span>
             </el-menu-item>
+            <el-menu-item index="/work-library">
+              <el-icon><Files /></el-icon>
+              <span>作品库</span>
+            </el-menu-item>
             <el-menu-item index="/comment-management">
               <el-icon><ChatDotRound /></el-icon>
               <span>评论管理</span>
@@ -60,7 +64,9 @@
             </div>
             <div class="header-right">
               <span class="file-path">{{ currentFilePath }}</span>
-              <el-icon class="copy-icon" @click="copyFilePath" title="复制路径 (Ctrl+Shift+Alt+C)"><DocumentCopy /></el-icon>
+              <el-icon class="copy-icon" @click="copyFilePath" title="复制路径 (Ctrl+Shift+Alt+C)"
+                ><DocumentCopy
+              /></el-icon>
             </div>
           </div>
         </el-header>
@@ -77,8 +83,16 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
-  HomeFilled, User, DataAnalysis,
-  Fold, Picture, Upload, CollectionTag, Document, ChatDotRound
+  HomeFilled,
+  User,
+  DataAnalysis,
+  Fold,
+  Picture,
+  Upload,
+  CollectionTag,
+  Document,
+  ChatDotRound,
+  Files
 } from '@element-plus/icons-vue'
 
 const route = useRoute()
@@ -162,12 +176,12 @@ onUnmounted(() => {
   height: 100vh;
   overflow: hidden;
   transition: width 0.3s;
-  
+
   .sidebar {
     display: flex;
     flex-direction: column;
     height: 100%;
-    
+
     .logo {
       height: 60px;
       padding: 0 16px;
@@ -175,13 +189,13 @@ onUnmounted(() => {
       align-items: center;
       background-color: #002140;
       overflow: hidden;
-      
+
       .logo-img {
         width: 32px;
         height: 32px;
         margin-right: 12px;
       }
-      
+
       h2 {
         color: #fff;
         font-size: 16px;
@@ -190,15 +204,15 @@ onUnmounted(() => {
         margin: 0;
       }
     }
-    
+
     .sidebar-menu {
       border-right: none;
       flex: 1;
-      
+
       .el-menu-item {
         display: flex;
         align-items: center;
-        
+
         .el-icon {
           margin-right: 10px;
           font-size: 18px;
@@ -213,14 +227,14 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--el-border-color-lighter);
   padding: 0;
   height: 60px;
-  
+
   .header-content {
     display: flex;
     justify-content: space-between;
     align-items: center;
     height: 100%;
     padding: 0 16px;
-    
+
     .header-left {
       display: flex;
       align-items: center;
@@ -230,7 +244,7 @@ onUnmounted(() => {
         font-size: 20px;
         cursor: pointer;
         color: var(--el-text-color-regular);
-        
+
         &:hover {
           color: var(--el-color-primary);
         }
@@ -242,7 +256,7 @@ onUnmounted(() => {
         color: var(--el-text-color-primary);
       }
     }
-    
+
     .header-right {
       display: flex;
       align-items: center;
@@ -273,12 +287,12 @@ onUnmounted(() => {
         display: flex;
         align-items: center;
         cursor: pointer;
-        
+
         .username {
           margin: 0 8px;
           color: var(--el-text-color-regular);
         }
-        
+
         .el-icon {
           font-size: 12px;
           color: var(--el-text-color-secondary);

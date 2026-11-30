@@ -1,6 +1,8 @@
 """发布记录的构建与状态维护。"""
+
 import json
 import sqlite3
+import uuid
 from pathlib import Path
 
 from conf import BASE_DIR
@@ -28,21 +30,28 @@ def build_publish_args(data):
         'product_title': data.get('productTitle', ''),
         'thumbnail': data.get('thumbnail', ''),
         'is_draft': data.get('isDraft', False),
+        # 一次发布动作内多个平台共用同一批次号，作品库据此合并成一条记录
+        'batch_id': (data.get('publishBatchId') or '').strip() or uuid.uuid4().hex,
     }
 
 
 def create_publish_log(args):
     """发布前写入一条"发布中"记录，返回记录 id。"""
     with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-        cursor = conn.execute('''
+        cursor = conn.execute(
+            '''
             INSERT INTO publish_log (userName, type, title, fileList, accountList, status)
             VALUES (?, ?, ?, ?, ?, ?)
-        ''', (
-            args['user_name'], args['type'], args['title'],
-            json.dumps(args['file_list'], ensure_ascii=False),
-            json.dumps(args['account_list'], ensure_ascii=False),
-            PUBLISH_LOG_PENDING
-        ))
+        ''',
+            (
+                args['user_name'],
+                args['type'],
+                args['title'],
+                json.dumps(args['file_list'], ensure_ascii=False),
+                json.dumps(args['account_list'], ensure_ascii=False),
+                PUBLISH_LOG_PENDING,
+            ),
+        )
         conn.commit()
         return cursor.lastrowid
 
@@ -53,10 +62,7 @@ def finish_publish_log(log_id, status, message=None):
         return
     try:
         with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
-            conn.execute(
-                'UPDATE publish_log SET status = ?, message = ? WHERE id = ?',
-                (status, message, log_id)
-            )
+            conn.execute('UPDATE publish_log SET status = ?, message = ? WHERE id = ?', (status, message, log_id))
             conn.commit()
     except Exception as e:
         print(f"更新发布记录失败: {e}")

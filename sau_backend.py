@@ -1,4 +1,5 @@
 """WebUI 后端入口：注册各业务接口并托管前端静态资源。"""
+
 import os
 
 from flask import Flask, send_from_directory
@@ -11,6 +12,7 @@ from myUtils.keepalive_api import keepalive_bp
 from myUtils.material_api import material_bp
 from myUtils.publish_api import publish_bp
 from myUtils.user_name_api import user_name_bp
+from myUtils.work_api import work_bp
 
 app = Flask(__name__)
 
@@ -27,6 +29,7 @@ app.register_blueprint(account_bp)
 app.register_blueprint(publish_bp)
 app.register_blueprint(comment_bp)
 app.register_blueprint(keepalive_bp)
+app.register_blueprint(work_bp)
 
 # 视频号登录态保活调度（后台线程，按配置的间隔执行）
 start_scheduler()

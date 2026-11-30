@@ -133,6 +133,39 @@ CREATE INDEX IF NOT EXISTS idx_comment_handled ON comment (isHandled)
 '''
 
 
+# 作品库：一次发布动作（同一批标题发往多个平台）只保留一条记录。
+# 每个平台一列链接，点击可直接进入该平台的作品/评论页；小红书只保留链接位。
+CREATE_PUBLISHED_WORK_SQL = '''
+CREATE TABLE IF NOT EXISTS published_work (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    batchId TEXT NOT NULL,
+    title TEXT NOT NULL,
+    accountName TEXT,
+    wechatUrl TEXT,
+    douyinUrl TEXT,
+    kuaishouUrl TEXT,
+    xhsUrl TEXT,
+    publishedAt DATETIME DEFAULT (datetime('now', 'localtime')),
+    updatedAt TEXT
+)
+'''
+
+# 同一批次只写一条；批次号由前端一次发布动作生成
+CREATE_PUBLISHED_WORK_BATCH_INDEX_SQL = '''
+CREATE UNIQUE INDEX IF NOT EXISTS idx_published_work_batch
+    ON published_work (batchId)
+'''
+
+CREATE_PUBLISHED_WORK_TITLE_INDEX_SQL = '''
+CREATE INDEX IF NOT EXISTS idx_published_work_title ON published_work (title)
+'''
+
+CREATE_PUBLISHED_WORK_TIME_INDEX_SQL = '''
+CREATE INDEX IF NOT EXISTS idx_published_work_published_at
+    ON published_work (publishedAt)
+'''
+
+
 def ensure_comment_tables(cursor):
     """创建评论相关表与索引（幂等），建库脚本与后端启动时都会调用。"""
     cursor.execute(CREATE_PLATFORM_POST_SQL)
@@ -153,6 +186,14 @@ def ensure_comment_columns(cursor):
         print("✅ comment 已添加 userDigged 字段")
 
 
+def ensure_published_work_table(cursor):
+    """创建作品库表与索引（幂等），建库脚本与后端启动时都会调用。"""
+    cursor.execute(CREATE_PUBLISHED_WORK_SQL)
+    cursor.execute(CREATE_PUBLISHED_WORK_BATCH_INDEX_SQL)
+    cursor.execute(CREATE_PUBLISHED_WORK_TITLE_INDEX_SQL)
+    cursor.execute(CREATE_PUBLISHED_WORK_TIME_INDEX_SQL)
+
+
 def table_exists(cursor, table_name):
     cursor.execute(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
@@ -165,26 +206,12 @@ def backfill_user_names(cursor):
     """把已存在的账号名称回填到 user_name，避免升级后外键校验失败。"""
     cursor.execute("SELECT DISTINCT userName FROM user_info")
     for (user_name,) in cursor.fetchall():
-        cursor.execute(
-            "INSERT OR IGNORE INTO user_name (userName) VALUES (?)", (user_name,)
-        )
+        cursor.execute("INSERT OR IGNORE INTO user_name (userName) VALUES (?)", (user_name,))
 
 
 def has_user_info_foreign_key(cursor):
     cursor.execute("PRAGMA foreign_key_list(user_info)")
     return any(row[2] == "user_name" for row in cursor.fetchall())
-
-
-def rebuild_user_info(cursor):
-    """重建 user_info 并保留原有数据，为其添加指向 user_name 的外键。"""
-    cursor.execute("DROP TABLE IF EXISTS user_info_new")
-    cursor.execute(CREATE_USER_INFO_NEW_SQL)
-    cursor.execute('''
-        INSERT INTO user_info_new (id, type, filePath, userName, status)
-        SELECT id, type, filePath, userName, status FROM user_info
-    ''')
-    cursor.execute("DROP TABLE user_info")
-    cursor.execute("ALTER TABLE user_info_new RENAME TO user_info")
 
 
 def ensure_user_info(cursor):
@@ -246,6 +273,7 @@ def main():
     cursor.execute(CREATE_FILE_RECORDS_SQL)
     cursor.execute(CREATE_PUBLISH_LOG_SQL)
     ensure_comment_tables(cursor)
+    ensure_published_work_table(cursor)
 
     conn.commit()
     conn.close()

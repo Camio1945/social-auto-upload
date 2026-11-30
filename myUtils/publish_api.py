@@ -1,4 +1,5 @@
 """发布与登录接口：扫码登录、视频发布、Cookie 上传下载。"""
+
 import asyncio
 import json
 import sqlite3
@@ -10,6 +11,7 @@ from queue import Queue
 from flask import Blueprint, Response, jsonify, request, send_from_directory
 
 from conf import BASE_DIR
+from myUtils import publish_capture
 from myUtils.account_api import (
     account_exists,
     get_account_record,
@@ -30,6 +32,7 @@ from myUtils.publish_log import (
     finish_publish_log,
     log_publish_start,
 )
+from myUtils.publish_work_store import record_publish_success
 
 publish_bp = Blueprint("publish", __name__)
 
@@ -41,18 +44,38 @@ def dispatch_publish(args):
     platform_type = args['type']
     match platform_type:
         case 2:
-            post_video_tencent(args['title'], args['file_list'], args['tags'], args['account_list'],
-                               args['category'], args['is_draft'])
+            post_video_tencent(
+                args['title'], args['file_list'], args['tags'], args['account_list'], args['category'], args['is_draft']
+            )
         case 3:
-            post_video_DouYin(args['title'], args['file_list'], args['tags'], args['account_list'],
-                              args['category'], args['thumbnail'], args['product_link'],
-                              args['product_title'])
+            post_video_DouYin(
+                args['title'],
+                args['file_list'],
+                args['tags'],
+                args['account_list'],
+                args['category'],
+                args['thumbnail'],
+                args['product_link'],
+                args['product_title'],
+            )
         case 4:
-            post_video_ks(args['title'], args['file_list'], args['tags'], args['account_list'],
-                          args['category'])
+            post_video_ks(args['title'], args['file_list'], args['tags'], args['account_list'], args['category'])
         case _:
             return False
     return True
+
+
+def record_work_after_publish(args, work_id=""):
+    """发布成功后写作品库：草稿不算发布，抓不到链接也保留标题记录。"""
+    if args['is_draft']:
+        return
+    record_publish_success(
+        title=args['title'],
+        platform_type=args['type'],
+        batch_id=args['batch_id'],
+        account_name=args['user_name'],
+        work_id=work_id,
+    )
 
 
 def validate_cookie_file():
@@ -71,9 +94,7 @@ def find_cookie_path(account_id):
     """根据账号 id 查询 Cookie 文件名。"""
     with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
         conn.row_factory = sqlite3.Row
-        result = conn.execute(
-            'SELECT filePath FROM user_info WHERE id = ?', (account_id,)
-        ).fetchone()
+        result = conn.execute('SELECT filePath FROM user_info WHERE id = ?', (account_id,)).fetchone()
     return result['filePath'] if result else None
 
 
@@ -92,16 +113,18 @@ def _convert_cookie_export(items):
         expiration = item.get("expires", item.get("expirationDate"))
         expires = -1 if item.get("session") or not expiration else int(float(expiration))
         same_site = SAME_SITE_MAP.get(str(item.get("sameSite") or "").lower(), "Lax")
-        cookies.append({
-            "name": item.get("name") or "",
-            "value": item.get("value") or "",
-            "domain": item.get("domain") or "",
-            "path": item.get("path") or "/",
-            "expires": expires,
-            "httpOnly": bool(item.get("httpOnly")),
-            "secure": bool(item.get("secure")),
-            "sameSite": same_site,
-        })
+        cookies.append(
+            {
+                "name": item.get("name") or "",
+                "value": item.get("value") or "",
+                "domain": item.get("domain") or "",
+                "path": item.get("path") or "/",
+                "expires": expires,
+                "httpOnly": bool(item.get("httpOnly")),
+                "secure": bool(item.get("secure")),
+                "sameSite": same_site,
+            }
+        )
     return {"cookies": cookies, "origins": []}
 
 
@@ -117,9 +140,7 @@ def _load_uploaded_cookie(file):
 
 def _save_cookie_payload(cookie_file_path, payload):
     cookie_file_path.parent.mkdir(parents=True, exist_ok=True)
-    cookie_file_path.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    cookie_file_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def parse_login_request():
@@ -128,32 +149,37 @@ def parse_login_request():
     try:
         platform_type = int(request.args.get('type'))
     except (TypeError, ValueError):
-        return None, None, None, (
-            jsonify({"code": 400, "msg": "平台类型无效", "data": None}), 400)
+        return None, None, None, (jsonify({"code": 400, "msg": "平台类型无效", "data": None}), 400)
 
     # 账号名
     user_name = (request.args.get('id') or '').strip()
     if not user_name:
-        return platform_type, None, None, (
-            jsonify({"code": 400, "msg": "账号名称不能为空", "data": None}), 400)
+        return platform_type, None, None, (jsonify({"code": 400, "msg": "账号名称不能为空", "data": None}), 400)
 
     # 名称必须先存在于 user_name 中
     if not user_name_exists(user_name):
-        return platform_type, user_name, None, (
-            jsonify({"code": 400, "msg": "名称不存在，请先在名称管理中添加", "data": None}), 400)
+        return (
+            platform_type,
+            user_name,
+            None,
+            (jsonify({"code": 400, "msg": "名称不存在，请先在名称管理中添加", "data": None}), 400),
+        )
 
     account_id = request.args.get('accountId', type=int)
     if account_id is not None:
         # 重新登录：账号必须存在，且不新增记录
         if not get_account_record(account_id):
-            return platform_type, user_name, None, (
-                jsonify({"code": 404, "msg": "账号不存在", "data": None}), 404)
+            return platform_type, user_name, None, (jsonify({"code": 404, "msg": "账号不存在", "data": None}), 404)
         return platform_type, user_name, account_id, None
 
     # 新增账号：同一名称在同一平台只能有一个账号
     if account_exists(platform_type, user_name):
-        return platform_type, user_name, None, (
-            jsonify({"code": 409, "msg": "该名称已在此平台添加过账号", "data": None}), 409)
+        return (
+            platform_type,
+            user_name,
+            None,
+            (jsonify({"code": 409, "msg": "该名称已在此平台添加过账号", "data": None}), 409),
+        )
     return platform_type, user_name, None, None
 
 
@@ -180,12 +206,49 @@ def login():
 
     # 启动异步任务线程
     thread = threading.Thread(
-        target=run_async_function,
-        args=(str(platform_type), user_name, status_queue, account_id),
-        daemon=True
+        target=run_async_function, args=(str(platform_type), user_name, status_queue, account_id), daemon=True
     )
     thread.start()
     return build_sse_response(status_queue)
+
+
+def _invalid_publish_args(args):
+    """校验发布参数，返回第一条中文错误提示；全部合法时返回 None。"""
+    if not args['file_list']:
+        return "文件列表不能为空"
+    if not args['account_list']:
+        return "账号列表不能为空"
+    if not args['type']:
+        return "平台类型不能为空"
+    if not args['title']:
+        return "标题不能为空"
+    return None
+
+
+def _publish_once(args):
+    """执行一次发布，返回 (HTTP 状态码, 错误提示)；成功时提示为 None。
+
+    先写入「发布中」记录，结束后再更新状态（记录失败不影响发布）。
+    发布器在返回前会等待响应读完，这里再取回捕获到的作品 ID。
+    """
+    log_id = log_publish_start(args)
+    publish_capture.begin(args['type'])
+    try:
+        if not dispatch_publish(args):
+            message = f"不支持的平台类型: {args['type']}"
+            finish_publish_log(log_id, PUBLISH_LOG_FAILED, message)
+            return 400, message
+        work_id = publish_capture.end()
+        finish_publish_log(log_id, PUBLISH_LOG_SUCCESS)
+        mark_account_valid(args['user_name'], args['type'])
+        record_work_after_publish(args, work_id)
+        return 200, None
+    except Exception as e:
+        print(f"发布视频时出错: {str(e)}")
+        finish_publish_log(log_id, PUBLISH_LOG_FAILED, str(e))
+        return 500, f"发布失败: {str(e)}"
+    finally:
+        publish_capture.end()
 
 
 @publish_bp.route('/postVideo', methods=['POST'])
@@ -195,45 +258,15 @@ def postVideo():
         return jsonify({"code": 400, "msg": "请求数据不能为空", "data": None}), 400
 
     args = build_publish_args(data)
-
-    # 参数校验
-    if not args['file_list']:
-        return jsonify({"code": 400, "msg": "文件列表不能为空", "data": None}), 400
-    if not args['account_list']:
-        return jsonify({"code": 400, "msg": "账号列表不能为空", "data": None}), 400
-    if not args['type']:
-        return jsonify({"code": 400, "msg": "平台类型不能为空", "data": None}), 400
-    if not args['title']:
-        return jsonify({"code": 400, "msg": "标题不能为空", "data": None}), 400
+    invalid = _invalid_publish_args(args)
+    if invalid:
+        return jsonify({"code": 400, "msg": invalid, "data": None}), 400
 
     print("File List:", args['file_list'])
     print("Account List:", args['account_list'])
 
-    # 先写入发布中记录，结束后再更新状态（记录失败不影响发布）
-    log_id = log_publish_start(args)
-    try:
-        if not dispatch_publish(args):
-            finish_publish_log(log_id, PUBLISH_LOG_FAILED, f"不支持的平台类型: {args['type']}")
-            return jsonify({
-                "code": 400,
-                "msg": f"不支持的平台类型: {args['type']}",
-                "data": None
-            }), 400
-        finish_publish_log(log_id, PUBLISH_LOG_SUCCESS)
-        mark_account_valid(args['user_name'], args['type'])
-        return jsonify({
-            "code": 200,
-            "msg": "发布任务已提交",
-            "data": None
-        }), 200
-    except Exception as e:
-        print(f"发布视频时出错: {str(e)}")
-        finish_publish_log(log_id, PUBLISH_LOG_FAILED, str(e))
-        return jsonify({
-            "code": 500,
-            "msg": f"发布失败: {str(e)}",
-            "data": None
-        }), 500
+    status, message = _publish_once(args)
+    return jsonify({"code": status, "msg": message or "发布任务已提交", "data": None}), status
 
 
 @publish_bp.route('/postVideoBatch', methods=['POST'])
@@ -247,22 +280,9 @@ def postVideoBatch():
         args = build_publish_args(data)
         print("File List:", args['file_list'])
         print("Account List:", args['account_list'])
-        log_id = log_publish_start(args)
-        try:
-            if not dispatch_publish(args):
-                finish_publish_log(log_id, PUBLISH_LOG_FAILED, f"不支持的平台类型: {args['type']}")
-                continue
-            finish_publish_log(log_id, PUBLISH_LOG_SUCCESS)
-            mark_account_valid(args['user_name'], args['type'])
-        except Exception as e:
-            print(f"批量发布时出错: {e}")
-            finish_publish_log(log_id, PUBLISH_LOG_FAILED, str(e))
+        _publish_once(args)
 
-    return jsonify({
-        "code": 200,
-        "msg": None,
-        "data": None
-    }), 200
+    return jsonify({"code": 200, "msg": None, "data": None}), 200
 
 
 @publish_bp.route('/getPublishLogs', methods=['GET'])
@@ -273,18 +293,13 @@ def get_publish_logs():
         with sqlite3.connect(Path(BASE_DIR / "db" / "database.db")) as conn:
             conn.row_factory = sqlite3.Row
             rows = conn.execute(
-                'SELECT * FROM publish_log WHERE type <> 1 ORDER BY id DESC LIMIT ?',
-                (limit,)
+                'SELECT * FROM publish_log WHERE type <> 1 ORDER BY id DESC LIMIT ?', (limit,)
             ).fetchall()
         data = [deserialize_publish_log(dict(row)) for row in rows]
         return jsonify({"code": 200, "msg": None, "data": data}), 200
     except Exception as e:
         print(f"获取发布记录失败: {e}")
-        return jsonify({
-            "code": 500,
-            "msg": f"获取发布记录失败: {e}",
-            "data": None
-        }), 500
+        return jsonify({"code": 500, "msg": f"获取发布记录失败: {e}", "data": None}), 500
 
 
 # Cookie文件上传API
@@ -298,28 +313,16 @@ def upload_cookie():
         account_id = request.form.get('id')
         platform = request.form.get('platform')
         if not account_id or not platform:
-            return jsonify({
-                "code": 400,
-                "msg": "缺少账号ID或平台信息",
-                "data": None
-            }), 400
+            return jsonify({"code": 400, "msg": "缺少账号ID或平台信息", "data": None}), 400
 
         error = _save_uploaded_cookie(file, account_id)
         if error:
             return error
 
-        return jsonify({
-            "code": 200,
-            "msg": "Cookie文件上传成功",
-            "data": None
-        }), 200
+        return jsonify({"code": 200, "msg": "Cookie文件上传成功", "data": None}), 200
     except Exception as e:
         print(f"上传Cookie文件时出错: {str(e)}")
-        return jsonify({
-            "code": 500,
-            "msg": f"上传Cookie文件失败: {str(e)}",
-            "data": None
-        }), 500
+        return jsonify({"code": 500, "msg": f"上传Cookie文件失败: {str(e)}", "data": None}), 500
 
 
 def _save_uploaded_cookie(file, account_id):
@@ -331,11 +334,7 @@ def _save_uploaded_cookie(file, account_id):
     try:
         payload = _load_uploaded_cookie(file)
     except (ValueError, json.JSONDecodeError) as exc:
-        return jsonify({
-            "code": 400,
-            "msg": f"Cookie 文件解析失败: {exc}",
-            "data": None
-        }), 400
+        return jsonify({"code": 400, "msg": f"Cookie 文件解析失败: {exc}", "data": None}), 400
 
     cookie_file_path = Path(BASE_DIR / "cookiesFile" / file_path)
     _save_cookie_payload(cookie_file_path, payload)
@@ -348,42 +347,24 @@ def download_cookie():
     try:
         file_path = request.args.get('filePath')
         if not file_path:
-            return jsonify({
-                "code": 500,
-                "msg": "缺少文件路径参数",
-                "data": None
-            }), 400
+            return jsonify({"code": 500, "msg": "缺少文件路径参数", "data": None}), 400
 
         # 验证文件路径的安全性，防止路径遍历攻击
         cookie_file_path = Path(BASE_DIR / "cookiesFile" / file_path).resolve()
         base_path = Path(BASE_DIR / "cookiesFile").resolve()
 
         if not cookie_file_path.is_relative_to(base_path):
-            return jsonify({
-                "code": 500,
-                "msg": "非法文件路径",
-                "data": None
-            }), 400
+            return jsonify({"code": 500, "msg": "非法文件路径", "data": None}), 400
 
         if not cookie_file_path.exists():
-            return jsonify({
-                "code": 500,
-                "msg": "Cookie文件不存在",
-                "data": None
-            }), 404
+            return jsonify({"code": 500, "msg": "Cookie文件不存在", "data": None}), 404
 
         return send_from_directory(
-            directory=str(cookie_file_path.parent),
-            path=cookie_file_path.name,
-            as_attachment=True
+            directory=str(cookie_file_path.parent), path=cookie_file_path.name, as_attachment=True
         )
     except Exception as e:
         print(f"下载Cookie文件时出错: {str(e)}")
-        return jsonify({
-            "code": 500,
-            "msg": f"下载Cookie文件失败: {str(e)}",
-            "data": None
-        }), 500
+        return jsonify({"code": 500, "msg": f"下载Cookie文件失败: {str(e)}", "data": None}), 500
 
 
 # 平台类型与登录函数的对应关系
