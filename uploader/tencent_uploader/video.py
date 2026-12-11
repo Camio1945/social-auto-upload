@@ -208,7 +208,6 @@ class TencentVideo(TencentBaseUploader):
             await self.wait_for_upload_complete(page)
             # 上传完成、表单稳定后再选合集（否则上传中选的会被重置）
             await self.apply_collection(page)
-            await self.apply_original_statement(page)
             await self.set_thumbnail(page)
 
             if self.publish_strategy == TENCENT_PUBLISH_STRATEGY_SCHEDULED and self.publish_date != 0:

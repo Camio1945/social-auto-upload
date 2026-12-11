@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""视频号发布表单里的合集归集与视频标注（AI 内容声明）。"""
+"""视频号发布表单里的合集归集。"""
 
 from __future__ import annotations
 
@@ -33,10 +33,9 @@ async def _click_collection_option(page: Page, option) -> None:
 
 
 class CollectionMixin:
-    """合集 + 视频标注：均可留空，失败只告警、不阻断主发布流程。"""
+    """合集归集：可留空，失败只告警、不阻断主发布流程。"""
 
     collection_name: str | None
-    content_label: str | None
 
     async def apply_collection(self, page: Page) -> None:
         """在发布表单页"添加到合集"下拉框按合集名精确选中（页面结构：option-item > .item > .name/.desc）。
@@ -75,23 +74,3 @@ class CollectionMixin:
                 await page.keyboard.press("Escape")
             except Exception:
                 pass
-
-    async def apply_original_statement(self, page: Page) -> None:
-        # 视频号「视频标注」下拉：本项目成片经 AI 处理（TTS 配音、AI 字幕、AI 前贴片），
-        # 依平台合规要求如实选「含AI生成内容」（与「内容为转载」等并列，选定即可、无需填写来源）。
-        # 注意：这与上方独立的「声明原创」复选框是两个不同字段，本项目走 AI 标注、不勾原创声明。
-        label_text = getattr(self, "content_label", None) or "含AI生成内容"
-        try:
-            entry = page.get_by_text("选择视频标注", exact=True).first
-            if not await entry.count():
-                tencent_logger.info(_msg("🧾", "当前页面未发现「视频标注」入口，跳过标注继续发布"))
-                return
-            await entry.click()
-            await page.wait_for_timeout(800)
-            option = page.get_by_text(label_text, exact=True).first
-            await option.wait_for(state="visible", timeout=5000)
-            await option.click()
-            await page.wait_for_timeout(500)
-            tencent_logger.success(_msg("🏷️", f"视频标注已选择：{label_text}"))
-        except Exception as exc:
-            tencent_logger.warning(_msg("😵", f"设置视频标注「{label_text}」失败，跳过继续发布：{exc}"))

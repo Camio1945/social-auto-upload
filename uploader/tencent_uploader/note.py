@@ -80,7 +80,6 @@ class TencentNote(TencentBaseUploader):
         await self.fill_note_title_and_tags(page)
         await self.fill_note_body(page)
         await self.apply_collection(page)
-        await self.apply_original_statement(page)
 
     async def upload_note_content(self, page: Page) -> None:
         await self.switch_to_note_mode(page)
